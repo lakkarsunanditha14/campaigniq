@@ -31,9 +31,9 @@ The 8 missed metric fields are known gaps in the reference file. The reference l
 
 | Check | Result |
 |---|---|
-| API tests, demo mode | 28 passed |
+| API tests, demo mode | 29 passed |
 | Browser tests (Chromium on the production build, real API) | 20 passed: every page loads with no console errors |
-| Engine parity | every case through the API equals a direct engine call (API test) |
+| Engine parity | every case through the API equals a direct engine call (API test); on the competition data, the 500 saved submission reviews reproduce all 500 submitted rows exactly |
 | TypeScript strict typecheck and production build | pass (first load 369 KB, 117 KB gzipped) |
 | `npm audit` | 0 vulnerabilities |
 | Demo data regenerated from its seed | content hash matches |
@@ -45,8 +45,15 @@ same machine would have let any visitor post review decisions; a test now covers
 
 ## Not verified
 
-- **Live model mode:** never called a real model. A fresh API smoke test was not approved, so none was run.
-  The demo dataset lacks the engine's worked examples, so live mode reports itself unavailable there.
+- **Live model mode (tested on three cases only).** See `live-test.md`. Six real free-tier calls were made on
+  the competition dataset.
+  - The guards held: missing or wrong token gave 401, and the call cap gave 429.
+  - No key appeared in any response, log or stored state.
+  - The test found a real bug: the live review was not given the engine's creative notes, so it missed an image
+    violation in case_101 and funded the non-compliant ad. After the fix, both models caught the violation and
+    matched the submission.
+  - Three cases are a smoke test, not a measure of live accuracy. The demo dataset still has no worked
+    examples, so live mode stays unavailable there.
 - **Container image:** the `Dockerfile` is written but has never been built, because Docker is not installed.
 - **CI workflow:** written and parsed as valid YAML, but never run on GitHub (no remote). Its backend and
   browser jobs need the repository variable `ENGINE_REPOSITORY`, and fail with an explicit message until it is set.
@@ -58,5 +65,5 @@ same machine would have let any visitor post review decisions; a test now covers
 1. The owner confirms the right to publish the engine and CampaignIQ.
 2. The container builds and the browser tests pass against it.
 3. A remote is added, `ENGINE_REPOSITORY` is set, and CI goes green.
-4. Either live mode is tested with a free-tier key (with the owner's approval), or it is released disabled.
+4. Live mode passed a three-case smoke test. Before relying on it, test a larger sample, or release it disabled.
 5. `CAMPAIGNIQ_ADMIN_TOKEN` is set on any shared deployment.

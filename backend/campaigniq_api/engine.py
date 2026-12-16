@@ -44,6 +44,17 @@ def _sha_files(paths: list[Path], root: Path) -> str:
     return h.hexdigest()
 
 
+def media_notes_for(engine_dir: Path, dataset_dir: Path) -> dict[str, dict]:
+    """The engine's creative notes (descriptions of each image and video, written once by its vision step and
+    shipped as creative_notes.json), limited to media files that exist in this dataset. The model review and the
+    violation checks depend on them, exactly as in the engine's own run. A dataset without media gets none."""
+    notes_file, media = engine_dir / "creative_notes.json", dataset_dir / "media"
+    if not notes_file.is_file() or not media.is_dir():
+        return {}
+    names = {f.name for f in media.rglob("*") if f.is_file()}
+    return {k: v for k, v in json.loads(notes_file.read_text(encoding="utf-8")).items() if k in names}
+
+
 def block_id(case_id: str, ad: str, scope: str) -> str:
     return f"{case_id}:{ad}:{scope}"
 
@@ -65,7 +76,10 @@ class Engine:
         self.store = _data.DataStore(cfg.dataset_dir)
         self.requests = {r["case_id"]: r for r in self.store.load_requests()}
         self.fixtures = self._load_fixtures()
+        self.media_notes = media_notes_for(cfg.engine_dir, cfg.dataset_dir)
         self.engine_hash = _sha_files(list((cfg.engine_dir / "campaign_agent").glob("*.py")), cfg.engine_dir)
+        if self.media_notes:  # the notes are engine input too: a change to them must start a new run
+            self.engine_hash = hashlib.sha256((self.engine_hash + json.dumps(self.media_notes, sort_keys=True)).encode()).hexdigest()
         data_files = [p for p in cfg.dataset_dir.rglob("*") if p.is_file() and p.suffix in (".sqlite", ".csv", ".md", ".json")
                       and "media" not in p.relative_to(cfg.dataset_dir).parts]
         self.dataset_hash = _sha_files(data_files, cfg.dataset_dir)
@@ -134,12 +148,12 @@ class Engine:
             clean, review_notes = self._V.validate_review(review, case_id, require_rationale=False)
 
         with self._lock:
-            pack = self._E.build_pack(self.store, req, {}, exclude=exclude)
+            pack = self._E.build_pack(self.store, req, self.media_notes, exclude=exclude)
             row, info = self._A.assemble(self.store, pack, clean, {})
             problems = info["issues"] + self._V.check_row(row)
             status = "passed"
             if problems:  # same policy as the engine's run: rebuild from code only, else quarantine
-                row2, info2 = self._A.assemble(self.store, self._E.build_pack(self.store, req, {}, exclude=exclude), None, {})
+                row2, info2 = self._A.assemble(self.store, self._E.build_pack(self.store, req, self.media_notes, exclude=exclude), None, {})
                 problems2 = info2["issues"] + self._V.check_row(row2)
                 if problems2:
                     status = "quarantined"
@@ -196,7 +210,7 @@ class Engine:
         req = self.request(case_id)
         llm = LLM()
         with self._lock:
-            pack = self._E.build_pack(self.store, req, {})
+            pack = self._E.build_pack(self.store, req, self.media_notes)
         got = review_batch(llm, [pack])
         return got.get(case_id), llm.usage.to_dict()
 

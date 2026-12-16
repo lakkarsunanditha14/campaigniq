@@ -329,3 +329,17 @@ def test_forwarded_requests_are_not_trusted_as_local(client):
         r = client.post(f"/api/reviews/{block}", json={"decision": "uphold", "note": "via a proxy"}, headers=header)
         assert r.status_code == 403, header
     assert len(client.get("/api/compliance").json()["history"]) == len(before["history"])  # nothing was recorded
+
+
+def test_creative_notes_follow_the_dataset(tmp_path, client):
+    """The model review needs the engine's image/video notes, but only for media that exist in the dataset."""
+    from campaigniq_api.engine import media_notes_for
+    engine_dir, dataset = tmp_path / "code", tmp_path / "dataset"
+    (dataset / "media" / "brand").mkdir(parents=True)
+    engine_dir.mkdir()
+    (dataset / "media" / "brand" / "a.jpg").write_bytes(b"x")
+    (engine_dir / "creative_notes.json").write_text('{"a.jpg": {"summary": "one cup"}, "b.jpg": {"summary": "other"}}')
+    assert media_notes_for(engine_dir, dataset) == {"a.jpg": {"summary": "one cup"}}
+    assert media_notes_for(engine_dir, tmp_path / "no-media") == {}
+    from campaigniq_api.main import S
+    assert S.engine.media_notes == {}  # the demo dataset has no media, so demo plans are unchanged

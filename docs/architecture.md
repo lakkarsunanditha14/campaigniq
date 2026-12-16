@@ -57,7 +57,11 @@ and a test checks that none appear.
   - a dataset containing the engine's worked examples. The demo dataset has none, so live mode reports
     itself unavailable there.
 
-  Live mode has not been run against a real model.
+  Live mode was tested on three competition cases (see `live-test.md`).
+
+The engine's creative notes (`creative_notes.json`, written once by its vision step) describe each image and
+video. The adapter passes them into every evidence pack, as the engine's own run does, but only for media
+files that exist in the active dataset. The demo dataset has no media, so it gets none.
 
 ## Web interface
 

@@ -4,7 +4,7 @@ All tests run in demo mode and make no model calls.
 
 | Suite | Command | What it covers |
 |---|---|---|
-| API (28 tests) | `cd backend && python -m pytest -q` | See the API list below |
+| API (29 tests) | `cd backend && python -m pytest -q` | See the API list below |
 | Browser (20 tests) | `python -m pytest e2e -q` (after `npm run build`) | See the browser list below |
 | Demo data | `python demo_data/generate.py --check` | Regenerates from the seed and compares content hashes |
 | Web types and build | `cd frontend && npm run typecheck && npm run build` | Strict TypeScript, production build |
@@ -38,7 +38,7 @@ to `docs/screenshots/`. They show synthetic demo data, which the app's banner sa
 
 ## Not covered
 
-- Live mode against a real model: never run.
+- Live mode: six real calls on three cases only (see `live-test.md`). There is no automated live test, since each run costs free-tier quota.
 - The container image: never built.
 - The CI workflow: never run on GitHub.
 - Browsers other than Chromium, and screen-reader testing.

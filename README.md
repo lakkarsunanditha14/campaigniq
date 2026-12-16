@@ -6,7 +6,8 @@ logic of its own**: every allocation, metric, statistic, verdict and compliance 
 functions, and a test checks that each API result equals a direct engine call.
 
 Status: built and tested locally on synthetic demo data. **Not deployed and not published**: no remote, no public
-URL. Live model mode, the container image and the CI workflow have not been run yet (see
+URL. Live mode was tested with a handful of real free-tier calls; the container image and the CI workflow have
+not been run yet (see
 [docs/deployment.md](docs/deployment.md)).
 
 ![Executive overview (synthetic demo data)](docs/screenshots/overview-light.png)
@@ -34,7 +35,7 @@ pip install -r backend/requirements.txt
 python demo_data/generate.py
 cd backend
 python -m uvicorn campaigniq_api.main:app --port 8000      # API docs: http://127.0.0.1:8000/api/docs
-python -m pytest -q                                        # 28 tests, no model calls
+python -m pytest -q                                        # 29 tests, no model calls
 ```
 
 ## Run the web interface
@@ -60,8 +61,8 @@ light and dark themes; the interface only displays engine output and computes no
 - **demo** (default): synthetic data, model keys blanked before the engine loads, zero model calls.
 - **live**: allows `POST /api/analysis` with `"mode": "live"` (one model review per case). Needs
   `GEMINI_API_KEY` and `CAMPAIGNIQ_ADMIN_TOKEN` in the backend's environment, a dataset with worked examples,
-  and the `X-Admin-Token` header; capped by `CAMPAIGNIQ_MAX_LIVE_CASES_PER_DAY`. **Not yet exercised** against a
-  real model (no API calls were made while building it).
+  and the `X-Admin-Token` header; capped by `CAMPAIGNIQ_MAX_LIVE_CASES_PER_DAY`. Tested on three competition
+  cases with six real free-tier calls; that test found and fixed a bug (see [docs/live-test.md](docs/live-test.md)).
 
 ## API
 
@@ -90,7 +91,7 @@ and for review decisions from other machines or through a proxy. Details and kno
 ## Tests
 
 ```
-cd backend && python -m pytest -q                 # 28 API tests
+cd backend && python -m pytest -q                 # 29 API tests
 cd frontend && npm run build && cd ..
 pip install -r e2e/requirements.txt && python -m playwright install chromium
 python -m pytest e2e -q                           # 20 browser tests on the production build
