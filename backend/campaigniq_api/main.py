@@ -1,0 +1,326 @@
+"""CampaignIQ API (FastAPI). Run: uvicorn campaigniq_api.main:app --port 8000  (from backend/)."""
+from __future__ import annotations
+
+import csv
+import hmac
+import io
+import logging
+import threading
+import time
+import uuid
+from collections import defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from typing import Annotated, Literal
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from . import __version__
+from .config import CONFIG
+from .engine import Engine
+from .service import Service
+from .store import Store
+
+log = logging.getLogger("campaigniq")
+
+CASE_ID = Annotated[str, Path(pattern=r"^case_\d{1,5}$")]
+CAMPAIGN_ID = Annotated[str, Path(pattern=r"^campaign_\d{1,5}$")]
+RUN_ID = Annotated[str, Path(pattern=r"^run_[0-9a-f]{12}$")]
+JOB_ID = Annotated[str, Path(pattern=r"^job_[0-9a-f]{12}$")]
+BLOCK_ID = Annotated[str, Path(pattern=r"^case_\d{1,5}:ad_\d{1,5}:scope_\d{1,5}$")]
+LIMIT = Annotated[int, Query(ge=1, le=100)]
+OFFSET = Annotated[int, Query(ge=0, le=100_000)]
+
+
+class State:
+    engine: Engine
+    store: Store
+    service: Service
+    pool: ThreadPoolExecutor
+    started: float
+
+
+S = State()
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    S.started = time.time()
+    S.engine = Engine(CONFIG)
+    S.store = Store(CONFIG.db_path)
+    interrupted = S.store.fail_unfinished_jobs()
+    if interrupted:
+        log.warning("marked %d interrupted jobs as failed", interrupted)
+    S.service = Service(S.engine, S.store)
+    S.service.ensure_current_run("startup")
+    S.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="campaigniq-job")
+    yield
+    S.pool.shutdown(wait=False, cancel_futures=True)
+
+
+app = FastAPI(title="CampaignIQ API", version=__version__, lifespan=lifespan,
+              docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
+app.add_middleware(CORSMiddleware, allow_origins=list(CONFIG.cors_origins), allow_methods=["GET", "POST"],
+                   allow_headers=["Content-Type", "X-Admin-Token", "X-Request-ID"], allow_credentials=False)
+
+
+# ------------------------------------------------------------------ middleware
+_hits: dict[str, deque] = defaultdict(deque)
+_hits_lock = threading.Lock()
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    rid = uuid.uuid4().hex[:16]
+    if request.method == "POST":
+        size = request.headers.get("content-length")
+        if size is None or not size.isdigit() or int(size) > CONFIG.max_body_bytes:
+            return _error(413 if size and size.isdigit() else 411, "request body missing or larger than 16 KB", rid)
+        client = request.client.host if request.client else "unknown"
+        now = time.time()
+        with _hits_lock:
+            q = _hits[client]
+            while q and now - q[0] > 60:
+                q.popleft()
+            if len(q) >= CONFIG.post_rate_per_minute:
+                return _error(429, "too many requests: try again in a minute", rid)
+            q.append(now)
+    response = await call_next(request)
+    response.headers.update({
+        "X-Request-ID": rid, "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
+        "Referrer-Policy": "no-referrer", "Cache-Control": "no-store",
+        "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"
+        if not request.url.path.startswith("/api/docs") else response.headers.get("Content-Security-Policy", ""),
+    })
+    if not response.headers.get("Content-Security-Policy"):
+        del response.headers["Content-Security-Policy"]
+    return response
+
+
+def _error(status: int, message: str, rid: str | None = None) -> JSONResponse:
+    return JSONResponse({"error": message, "status": status, "request_id": rid}, status_code=status)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error(_: Request, exc: StarletteHTTPException):
+    return _error(exc.status_code, str(exc.detail))
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(_: Request, exc: RequestValidationError):
+    first = exc.errors()[0] if exc.errors() else {}
+    where = ".".join(str(x) for x in first.get("loc", []))
+    return _error(422, f"invalid input at {where}: {first.get('msg', 'invalid')}")
+
+
+@app.exception_handler(Exception)
+async def unexpected(_: Request, exc: Exception):
+    log.exception("unhandled error")  # details stay in the server log; the client gets no stack trace
+    return _error(500, "internal error")
+
+
+def require_admin(x_admin_token: Annotated[str | None, Header()] = None) -> None:
+    if not CONFIG.admin_token:
+        raise HTTPException(403, "this action needs CAMPAIGNIQ_ADMIN_TOKEN to be configured on the server")
+    if not x_admin_token or not hmac.compare_digest(x_admin_token.encode(), CONFIG.admin_token.encode()):
+        raise HTTPException(401, "missing or wrong X-Admin-Token")
+
+
+def review_permission(request: Request, x_admin_token: Annotated[str | None, Header()] = None) -> str:
+    """With an admin token configured it is required; without one, decisions are accepted only from this machine."""
+    if CONFIG.admin_token:
+        require_admin(x_admin_token)
+        return "admin"
+    host = request.client.host if request.client else ""
+    if host not in ("127.0.0.1", "::1", "localhost", "testclient"):
+        raise HTTPException(403, "review decisions from other machines need CAMPAIGNIQ_ADMIN_TOKEN")
+    return "local reviewer"
+
+
+def page(items: list, limit: int, offset: int) -> dict:
+    return {"items": items[offset:offset + limit], "total": len(items), "limit": limit, "offset": offset}
+
+
+# ---------------------------------------------------------------------- bodies
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class AnalysisIn(Strict):
+    case_id: str = Field(pattern=r"^case_\d{1,5}$")
+    mode: Literal["engine", "live"] = "engine"
+
+
+class SimulateIn(Strict):
+    case_id: str = Field(pattern=r"^case_\d{1,5}$")
+    budget_usd: float | None = Field(default=None, gt=0, le=1_000_000)
+    secondary_limit_pct: float | None = Field(default=None, ge=0, le=100)
+    exclude_pairs: list[tuple[Annotated[str, Field(pattern=r"^ad_\d{1,5}$")],
+                              Annotated[str, Field(pattern=r"^scope_\d{1,5}$")]]] = Field(default_factory=list,
+                                                                                           max_length=20)
+
+
+class ReviewIn(Strict):
+    decision: Literal["uphold", "overturn"]
+    note: str = Field(min_length=3, max_length=1000)
+
+
+# ---------------------------------------------------------------------- routes
+@app.get("/api/health")
+def health():
+    live, why = S.engine.live_available()
+    return {"status": "ok", "version": __version__, "mode": CONFIG.mode, "live_review": {"available": live, "reason": why},
+            "synthetic_demo_data": S.engine.is_demo_dataset, "cases": len(S.engine.requests),
+            "current_run_id": S.service.current_run_id, "engine_hash": S.engine.engine_hash[:12],
+            "dataset_hash": S.engine.dataset_hash[:12], "uptime_s": round(time.time() - S.started, 1)}
+
+
+@app.get("/api/overview")
+def overview():
+    run = S.store.run(S.service.current_run_id)
+    return {"run": run, "summary": run["summary"], "campaigns": S.service.campaigns(),
+            "mode": CONFIG.mode, "synthetic_demo_data": S.engine.is_demo_dataset,
+            "review_queue": len(S.service.compliance()["queue"])}
+
+
+@app.get("/api/campaigns")
+def campaigns(limit: LIMIT = 20, offset: OFFSET = 0, q: Annotated[str | None, Query(max_length=80)] = None):
+    items = S.service.campaigns()
+    if q:
+        ql = q.lower()
+        items = [c for c in items if ql in (c["brand"] or "").lower() or ql in c["title"].lower() or ql in c["campaign_id"]]
+    return page(items, limit, offset)
+
+
+@app.get("/api/campaigns/{campaign_id}")
+def campaign(campaign_id: CAMPAIGN_ID):
+    c = S.service.campaign(campaign_id)
+    if c is None:
+        raise HTTPException(404, f"no campaign {campaign_id}")
+    return c
+
+
+@app.get("/api/cases")
+def cases(limit: LIMIT = 50, offset: OFFSET = 0,
+          campaign_id: Annotated[str | None, Query(pattern=r"^campaign_\d{1,5}$")] = None,
+          status: Literal["unfunded", "needs_review"] | None = None):
+    return page(S.service.cases(campaign_id, status), limit, offset)
+
+
+def _run_analysis(job_id: str, case_id: str, mode: str) -> None:
+    S.store.job_started(job_id)
+    try:
+        if mode == "live":
+            review, usage = S.engine.live_review(case_id)
+            S.store.add_usage(job_id, "live", usage)
+            result = S.engine.analyze(case_id, overturned=S.service.overturned(), review=review,
+                                      review_source="live model review")
+        else:
+            result = S.engine.analyze(case_id, overturned=S.service.overturned())
+        S.store.job_finished(job_id, result, None)
+    except Exception as exc:  # recorded on the job; never swallowed
+        log.exception("analysis job %s failed", job_id)
+        S.store.job_finished(job_id, None, f"{type(exc).__name__}: {str(exc)[:300]}")
+
+
+@app.post("/api/analysis", status_code=202)
+def start_analysis(body: AnalysisIn, x_admin_token: Annotated[str | None, Header()] = None):
+    if body.case_id not in S.engine.requests:
+        raise HTTPException(404, f"no case {body.case_id}")
+    if body.mode == "live":
+        live, why = S.engine.live_available()
+        if not live:
+            raise HTTPException(403, why)
+        require_admin(x_admin_token)
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        used = sum(r["calls"] for r in S.store.usage() if r["mode"] == "live")  # all-time; conservative
+        if used >= CONFIG.max_live_cases_per_day:
+            raise HTTPException(429, f"live review limit reached ({CONFIG.max_live_cases_per_day}) as of {today}")
+    jid = S.store.add_job("analysis", body.model_dump())
+    S.pool.submit(_run_analysis, jid, body.case_id, body.mode)
+    return {"job_id": jid, "status": "queued", "poll": f"/api/analysis/{jid}"}
+
+
+@app.get("/api/analysis/{job_id}")
+def get_analysis(job_id: JOB_ID):
+    j = S.store.job(job_id)
+    if j is None:
+        raise HTTPException(404, f"no job {job_id}")
+    return j
+
+
+@app.post("/api/simulate")
+def simulate(body: SimulateIn):
+    if body.case_id not in S.engine.requests:
+        raise HTTPException(404, f"no case {body.case_id}")
+    try:
+        return S.service.simulate(body.case_id, body.budget_usd, body.secondary_limit_pct,
+                                  [tuple(p) for p in body.exclude_pairs])
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.get("/api/experiments")
+def experiments(limit: LIMIT = 50, offset: OFFSET = 0,
+                verdict: Literal["WINNER", "INCONCLUSIVE", "CONFOUNDED", "PENDING", "INSUFFICIENT_DATA"] | None = None):
+    return page(S.service.experiments(verdict), limit, offset)
+
+
+@app.get("/api/compliance")
+def compliance():
+    return S.service.compliance()
+
+
+@app.get("/api/evidence/{case_id}")
+def evidence(case_id: CASE_ID):
+    e = S.service.evidence(case_id)
+    if e is None:
+        raise HTTPException(404, f"no case {case_id}")
+    return e
+
+
+@app.post("/api/reviews/{block_id}")
+def review(block_id: BLOCK_ID, body: ReviewIn, who: Annotated[str, Depends(review_permission)]):
+    try:
+        return S.service.decide(block_id, body.decision, body.note, who)
+    except KeyError as exc:
+        raise HTTPException(404, f"no compliance block {block_id}") from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get("/api/runs")
+def runs(limit: LIMIT = 20, offset: OFFSET = 0):
+    items, total = S.store.runs(limit, offset)
+    return {"items": items, "total": total, "limit": limit, "offset": offset, "current_run_id": S.service.current_run_id}
+
+
+@app.get("/api/usage")
+def usage():
+    rows = S.store.usage()
+    return {"mode": CONFIG.mode, "by_model": rows, "model_calls": sum(r["calls"] for r in rows),
+            "note": "Demo mode makes no model calls; every figure comes from the engine's code."
+            if CONFIG.mode == "demo" else "Live review calls made through this server."}
+
+
+@app.get("/api/reports/{run_id}")
+def report(run_id: RUN_ID, format: Literal["json", "csv"] = "json"):  # noqa: A002
+    run = S.store.run(run_id)
+    if run is None:
+        raise HTTPException(404, f"no run {run_id}")
+    results = S.store.results(run_id)
+    rows = [results[c]["row"] for c in sorted(results, key=lambda c: int(c.split("_")[1]))]
+    if format == "csv":
+        buf = io.StringIO()
+        w = csv.DictWriter(buf, fieldnames=S.engine.columns, lineterminator="\n")
+        w.writeheader()
+        w.writerows(rows)
+        return Response(buf.getvalue(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="campaigniq-{run_id}.csv"'})
+    return {"run": run, "columns": S.engine.columns, "rows": rows}

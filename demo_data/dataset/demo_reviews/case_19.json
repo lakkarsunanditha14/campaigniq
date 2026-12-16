@@ -1,0 +1,23 @@
+{
+ "case_id": "case_19",
+ "demo_fixture": true,
+ "scenario": "uncertain",
+ "question_asks": [
+  "allocate the budget",
+  "suggest the next creative test"
+ ],
+ "compliance_blocks": [
+  {
+   "ad_variant_id": "ad_09",
+   "scope_id": "scope_047",
+   "requirement_source": "ad-limit_014",
+   "requirement_quote": "Price claims are not allowed in this placement.",
+   "conflict": "ad_09 opens on a strawberry tart with a 20% off sticker."
+  }
+ ],
+ "creative_recommendations": [],
+ "analyzed_comparisons": [],
+ "proposed_tests": [],
+ "extra_evidence": [],
+ "rationale": ""
+}

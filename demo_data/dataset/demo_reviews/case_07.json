@@ -1,0 +1,23 @@
+{
+ "case_id": "case_07",
+ "demo_fixture": true,
+ "scenario": "reversed",
+ "question_asks": [
+  "allocate the budget",
+  "suggest the next creative test"
+ ],
+ "compliance_blocks": [
+  {
+   "ad_variant_id": "ad_01",
+   "scope_id": "scope_018",
+   "requirement_source": "ad-limit_006",
+   "requirement_quote": "Price claims are allowed in this placement.",
+   "conflict": "ad_01 copy makes a price claim: 'Skip the line from $3.50'."
+  }
+ ],
+ "creative_recommendations": [],
+ "analyzed_comparisons": [],
+ "proposed_tests": [],
+ "extra_evidence": [],
+ "rationale": ""
+}

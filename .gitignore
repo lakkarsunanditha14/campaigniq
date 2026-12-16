@@ -1,0 +1,12 @@
+# app state and caches
+var/
+__pycache__/
+*.pyc
+.pytest_cache/
+# secrets never belong in the repo
+.env
+.env.*
+!.env.example
+# frontend build output (stage 3)
+node_modules/
+frontend/dist/

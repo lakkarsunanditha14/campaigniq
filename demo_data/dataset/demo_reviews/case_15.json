@@ -1,0 +1,23 @@
+{
+ "case_id": "case_15",
+ "demo_fixture": true,
+ "scenario": "fabricated",
+ "question_asks": [
+  "allocate the budget",
+  "suggest the next creative test"
+ ],
+ "compliance_blocks": [
+  {
+   "ad_variant_id": "ad_05",
+   "scope_id": "scope_037",
+   "requirement_source": "ad-limit_012",
+   "requirement_quote": "Video creatives are banned from every placement this month.",
+   "conflict": "ad_05 is a video placement."
+  }
+ ],
+ "creative_recommendations": [],
+ "analyzed_comparisons": [],
+ "proposed_tests": [],
+ "extra_evidence": [],
+ "rationale": ""
+}
