@@ -1,11 +1,11 @@
 # CampaignIQ
 
 A campaign decision workspace built on an existing, tested decision engine (`campaign_agent`). The app adds an
-API, storage, background jobs, a human review queue and (stage 3) a web interface. It contains **no decision
+API, storage, background jobs, a human review queue and a web interface. It contains **no decision
 logic of its own**: every allocation, metric, statistic, verdict and compliance state comes from the engine's
 functions, and a test checks that each API result equals a direct engine call.
 
-Status: stage 2 of 4 (backend). The frontend, end-to-end tests, screenshots, CI and full docs are not built yet.
+Status: stage 3 of 4 (backend and web interface). End-to-end browser tests, screenshots, CI and full docs are not built yet.
 
 ## Demo data
 
@@ -27,8 +27,26 @@ pip install -r backend/requirements.txt
 python demo_data/generate.py
 cd backend
 python -m uvicorn campaigniq_api.main:app --port 8000      # API docs: http://127.0.0.1:8000/api/docs
-python -m pytest -q                                        # 25 tests, no model calls
+python -m pytest -q                                        # 27 tests, no model calls
 ```
+
+## Run the web interface
+
+Needs Node.js 20 or later. With the backend running on port 8000:
+
+```
+cd frontend
+npm ci
+npm run dev          # http://localhost:5173, proxies /api to 127.0.0.1:8000
+npm run typecheck
+npm run build        # static files in frontend/dist
+```
+
+Pages: Executive Overview, Campaign Explorer (with a page per campaign), Budget Optimization Studio (what-if
+plans from the same engine; nothing is saved), A/B Testing Intelligence, Creative Compliance Center (with the
+human review queue), Evidence & Decision Audit (with a background re-run that checks the stored plan is
+reproduced), System Analytics (health, run history, usage, CSV and JSON exports). Every chart has a table view;
+light and dark themes; the interface only displays engine output and computes no figures of its own.
 
 ## Modes
 

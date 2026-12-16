@@ -204,6 +204,8 @@ def _block_view(r: dict, b: dict, decision: dict | None) -> dict:
             "requirement_text": b.get("requirement_text"), "conflict": b.get("conflict"),
             "violation_state": state, "violation_problems": v.get("problems", []), "checked": v.get("checked", []),
             "record_support": v.get("record_support"), "accepted": accepted,
+            "quote_accepted": b.get("requirement_status") in ("verbatim", "paraphrased"),
+            "blocks_funding": accepted and not (decision and decision["decision"] == "overturn"),
             "rejection_reason": b.get("ignored_because"),
             "routing": routing, "human_decision": decision, "review_source": r["review_source"]}
 

@@ -1,0 +1,100 @@
+@import "tailwindcss";
+
+/* Dark mode follows the data-theme attribute on <html> (set from the OS setting, overridable in the header). */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* Design tokens. Chart colors come from the data-viz reference palette (validated in both modes);
+   status colors are reserved for state and always ship with an icon and a label. */
+:root {
+  color-scheme: light;
+  --page: #f6f7f9;
+  --surface: #ffffff;
+  --surface-2: #f2f4f7;
+  --ink: #191919;
+  --ink-2: #5f6670;
+  --ink-3: #8a9099;
+  --line: #e4e7ec;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --accent: #1b64be;
+  --accent-ink: #ffffff;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --track: #e3e6ea;
+  --good: #0aac23;
+  --good-ink: #006c10;
+  --warning: #fbb315;
+  --warning-ink: #8a5a00;
+  --serious: #f18a59;
+  --serious-ink: #9a3d12;
+  --critical: #dc3c3d;
+  --critical-ink: #b42324;
+  --neutral-ink: #5f6670;
+  --focus: #1b64be;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0b0b0b;
+  --surface: #191919;
+  --surface-2: #222324;
+  --ink: #efefef;
+  --ink-2: #a3a8ae;
+  --ink-3: #7d8288;
+  --line: #2f3133;
+  --grid: #303030;
+  --axis: #474747;
+  --accent: #519ced;
+  --accent-ink: #0b0b0b;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --track: #333537;
+  --good: #0aac23;
+  --good-ink: #53c556;
+  --warning: #fbb315;
+  --warning-ink: #fbc54a;
+  --serious: #f18a59;
+  --serious-ink: #f5a47c;
+  --critical: #dc3c3d;
+  --critical-ink: #f07a7b;
+  --neutral-ink: #a3a8ae;
+  --focus: #6aabf1;
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-good: var(--good-ink);
+  --color-warning: var(--warning-ink);
+  --color-serious: var(--serious-ink);
+  --color-critical: var(--critical-ink);
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+}
+
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+.tabular { font-variant-numeric: tabular-nums; }
+
+/* Recharts chrome: recessive hairlines, secondary ink for ticks. */
+.recharts-cartesian-grid line { stroke: var(--grid); }
+.recharts-cartesian-axis-line, .recharts-cartesian-axis-tick-line { stroke: var(--axis); }
+.recharts-cartesian-axis-tick-value { fill: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

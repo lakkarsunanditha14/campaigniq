@@ -202,4 +202,13 @@ class Engine:
 
 
 def _jsonable(x: Any) -> Any:
-    return json.loads(json.dumps(x, ensure_ascii=False, default=lambda o: sorted(o) if isinstance(o, set) else str(o)))
+    return _public(json.loads(json.dumps(x, ensure_ascii=False, default=lambda o: sorted(o) if isinstance(o, set) else str(o))))
+
+
+def _public(x: Any) -> Any:
+    """Drop the engine's private fields (keys starting with "_", e.g. full-precision p-values used for decisions)."""
+    if isinstance(x, dict):
+        return {k: _public(v) for k, v in x.items() if not str(k).startswith("_")}
+    if isinstance(x, list):
+        return [_public(v) for v in x]
+    return x

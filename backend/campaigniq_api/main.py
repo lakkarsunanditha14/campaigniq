@@ -78,6 +78,7 @@ _hits_lock = threading.Lock()
 @app.middleware("http")
 async def guard(request: Request, call_next):
     rid = uuid.uuid4().hex[:16]
+    request.state.request_id = rid
     if request.method == "POST":
         size = request.headers.get("content-length")
         if size is None or not size.isdigit() or int(size) > CONFIG.max_body_bytes:
@@ -108,21 +109,22 @@ def _error(status: int, message: str, rid: str | None = None) -> JSONResponse:
 
 
 @app.exception_handler(StarletteHTTPException)
-async def http_error(_: Request, exc: StarletteHTTPException):
-    return _error(exc.status_code, str(exc.detail))
+async def http_error(request: Request, exc: StarletteHTTPException):
+    return _error(exc.status_code, str(exc.detail), getattr(request.state, "request_id", None))
 
 
 @app.exception_handler(RequestValidationError)
-async def validation_error(_: Request, exc: RequestValidationError):
+async def validation_error(request: Request, exc: RequestValidationError):
     first = exc.errors()[0] if exc.errors() else {}
     where = ".".join(str(x) for x in first.get("loc", []))
-    return _error(422, f"invalid input at {where}: {first.get('msg', 'invalid')}")
+    return _error(422, f"invalid input at {where}: {first.get('msg', 'invalid')}", getattr(request.state, "request_id", None))
 
 
 @app.exception_handler(Exception)
-async def unexpected(_: Request, exc: Exception):
-    log.exception("unhandled error")  # details stay in the server log; the client gets no stack trace
-    return _error(500, "internal error")
+async def unexpected(request: Request, exc: Exception):
+    rid = getattr(request.state, "request_id", None)
+    log.exception("unhandled error (request %s)", rid)  # details stay in the server log; the client gets no stack trace
+    return _error(500, "internal error", rid)
 
 
 def require_admin(x_admin_token: Annotated[str | None, Header()] = None) -> None:

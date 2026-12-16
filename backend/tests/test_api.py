@@ -290,3 +290,33 @@ def test_csv_and_json_reports(client):
 def test_demo_dataset_regenerates_identically():
     p = subprocess.run([sys.executable, str(ROOT / "demo_data" / "generate.py"), "--check"], capture_output=True, text=True)
     assert p.returncode == 0, p.stdout + p.stderr
+
+
+def _keys(obj, path=""):
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            yield f"{path}.{k}", k
+            yield from _keys(v, f"{path}.{k}")
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            yield from _keys(v, f"{path}[{i}]")
+
+
+def test_no_private_engine_fields_leak(client):
+    urls = ["/api/overview", "/api/campaigns", "/api/cases?limit=100", "/api/experiments?limit=100",
+            "/api/compliance", "/api/evidence/case_02", "/api/evidence/case_19", "/api/runs", "/api/usage"]
+    for url in urls:
+        r = client.get(url)
+        assert r.status_code == 200, url
+        leaked = [p for p, k in _keys(r.json()) if k.startswith("_")]
+        assert not leaked, (url, leaked[:5])
+
+
+def test_blocks_report_effective_state_and_errors_carry_request_id(client):
+    blocks = {b["block_id"]: b for b in client.get("/api/compliance").json()["blocks"]}
+    for b in blocks.values():
+        assert b["quote_accepted"] == (b["requirement_status"] in ("verbatim", "paraphrased"))
+        if not b["accepted"]:
+            assert b["blocks_funding"] is False
+    r = client.get("/api/no-such-route")
+    assert r.status_code == 404 and r.json()["request_id"] == r.headers["x-request-id"]
