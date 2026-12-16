@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+**/__pycache__
+**/.pytest_cache
+.git
+.github
+var
+docs
+e2e
+**/.env
+**/.env.*
+!.env.example

@@ -1,0 +1,101 @@
+# CampaignIQ CI. Not yet run on GitHub: the repository has no remote (publication rights not confirmed).
+#
+# The decision engine lives in a separate repository. The backend and browser jobs check it out using:
+#   repository variable ENGINE_REPOSITORY  (owner/name of the engine repo)
+#   secret ENGINE_REPO_TOKEN               (read-only token, only needed if that repo is private)
+# Until ENGINE_REPOSITORY is set those jobs FAIL with an explicit message rather than being skipped,
+# so a green run always means the engine was really tested.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hygiene:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: No API keys or env files committed
+        run: |
+          if git ls-files | grep -E '(^|/)\.env(\.|$)' | grep -v '\.env\.example$'; then
+            echo "::error::an env file is tracked"; exit 1; fi
+          if git grep -nE 'AIza[0-9A-Za-z_-]{35}|sk-ant-[0-9A-Za-z_-]{20,}' -- . ':!*.png'; then
+            echo "::error::something that looks like an API key is tracked"; exit 1; fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Demo data is reproducible from its seed
+        run: python demo_data/generate.py --check
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm audit --audit-level=high
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: frontend/dist
+          retention-days: 3
+
+  backend-and-browser:
+    needs: frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CAMPAIGNIQ_ENGINE_DIR: ${{ github.workspace }}/engine/code
+      PYTHONUTF8: "1"
+    steps:
+      - name: Engine repository is configured
+        env:
+          ENGINE_REPOSITORY: ${{ vars.ENGINE_REPOSITORY }}
+        run: |
+          if [ -z "$ENGINE_REPOSITORY" ]; then
+            echo "::error::Set the repository variable ENGINE_REPOSITORY (owner/name of the decision engine repo)."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.ENGINE_REPOSITORY }}
+          token: ${{ secrets.ENGINE_REPO_TOKEN || github.token }}
+          path: engine
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install
+        run: |
+          pip install -r engine/code/requirements.txt -r backend/requirements.txt -r e2e/requirements.txt
+          python -m playwright install --with-deps chromium
+      - name: API tests (demo mode, no model calls)
+        working-directory: backend
+        run: python -m pytest -q
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: frontend/dist
+      - name: Browser tests against the production build
+        run: python -m pytest e2e -q

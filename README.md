@@ -5,7 +5,14 @@ API, storage, background jobs, a human review queue and a web interface. It cont
 logic of its own**: every allocation, metric, statistic, verdict and compliance state comes from the engine's
 functions, and a test checks that each API result equals a direct engine call.
 
-Status: stage 3 of 4 (backend and web interface). End-to-end browser tests, screenshots, CI and full docs are not built yet.
+Status: built and tested locally on synthetic demo data. **Not deployed and not published**: no remote, no public
+URL. Live model mode, the container image and the CI workflow have not been run yet (see
+[docs/deployment.md](docs/deployment.md)).
+
+![Executive overview (synthetic demo data)](docs/screenshots/overview-light.png)
+
+More screenshots are in [docs/screenshots](docs/screenshots). Docs: [architecture](docs/architecture.md),
+[security](docs/security.md), [deployment](docs/deployment.md), [testing](docs/testing.md).
 
 ## Demo data
 
@@ -27,7 +34,7 @@ pip install -r backend/requirements.txt
 python demo_data/generate.py
 cd backend
 python -m uvicorn campaigniq_api.main:app --port 8000      # API docs: http://127.0.0.1:8000/api/docs
-python -m pytest -q                                        # 27 tests, no model calls
+python -m pytest -q                                        # 28 tests, no model calls
 ```
 
 ## Run the web interface
@@ -75,8 +82,20 @@ light and dark themes; the interface only displays engine output and computes no
 | GET | /api/usage | model calls (zero in demo mode) |
 | GET | /api/reports/{run_id} | run export, `format=json` or `csv` (the engine's output columns) |
 
-Security: strict ID patterns, 16 KB body limit, POST rate limit, security headers, CORS limited to the local
-frontend, generic error messages, admin token for live calls and for review decisions from other machines.
+Security: strict ID patterns, 16 KB body limit, POST rate limit, security headers and a content security policy,
+CORS limited to the local frontend, generic error messages with request IDs, and an admin token for live calls
+and for review decisions from other machines or through a proxy. Details and known limits:
+[docs/security.md](docs/security.md).
+
+## Tests
+
+```
+cd backend && python -m pytest -q                 # 28 API tests
+cd frontend && npm run build && cd ..
+pip install -r e2e/requirements.txt && python -m playwright install chromium
+python -m pytest e2e -q                           # 20 browser tests on the production build
+python e2e/screenshots.py                         # refresh docs/screenshots from the running app
+```
 
 ## Engine location
 

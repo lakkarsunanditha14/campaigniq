@@ -17,7 +17,7 @@ from typing import Annotated, Literal
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -93,15 +93,27 @@ async def guard(request: Request, call_next):
                 return _error(429, "too many requests: try again in a minute", rid)
             q.append(now)
     response = await call_next(request)
+    path = request.url.path
+    if path.startswith("/api/docs"):
+        csp = response.headers.get("Content-Security-Policy", "")
+    elif path.startswith("/api/"):
+        csp = "default-src 'none'; frame-ancestors 'none'"
+    else:
+        csp = APP_CSP
     response.headers.update({
         "X-Request-ID": rid, "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
-        "Referrer-Policy": "no-referrer", "Cache-Control": "no-store",
-        "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"
-        if not request.url.path.startswith("/api/docs") else response.headers.get("Content-Security-Policy", ""),
+        "Referrer-Policy": "no-referrer", "Content-Security-Policy": csp,
+        # Built assets have content hashes in their names, so they can be cached; nothing else is.
+        "Cache-Control": "public, max-age=31536000, immutable" if path.startswith("/assets/") else "no-store",
     })
     if not response.headers.get("Content-Security-Policy"):
         del response.headers["Content-Security-Policy"]
     return response
+
+
+# Policy for the web interface: own scripts only, no inline scripts; inline style attributes are needed by the charts.
+APP_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+           "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
 def _error(status: int, message: str, rid: str | None = None) -> JSONResponse:
@@ -140,7 +152,9 @@ def review_permission(request: Request, x_admin_token: Annotated[str | None, Hea
         require_admin(x_admin_token)
         return "admin"
     host = request.client.host if request.client else ""
-    if host not in ("127.0.0.1", "::1", "localhost", "testclient"):
+    # A reverse proxy on this machine makes every visitor look local; forwarded requests are never trusted as local.
+    proxied = any(h in request.headers for h in ("forwarded", "x-forwarded-for", "x-real-ip"))
+    if proxied or host not in ("127.0.0.1", "::1", "localhost", "testclient"):
         raise HTTPException(403, "review decisions from other machines need CAMPAIGNIQ_ADMIN_TOKEN")
     return "local reviewer"
 
@@ -326,3 +340,20 @@ def report(run_id: RUN_ID, format: Literal["json", "csv"] = "json"):  # noqa: A0
         return Response(buf.getvalue(), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="campaigniq-{run_id}.csv"'})
     return {"run": run, "columns": S.engine.columns, "rows": rows}
+
+
+# Optional single-process deployment: serve the built web interface. Registered last so /api routes win.
+if CONFIG.static_dir is not None:
+    _STATIC = CONFIG.static_dir
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def web_interface(path: str):
+        if path == "api" or path.startswith("api/"):
+            raise HTTPException(404, "Not Found")
+        target = (_STATIC / path).resolve()
+        if path and target.is_file() and target.is_relative_to(_STATIC):
+            return FileResponse(target)
+        index = _STATIC / "index.html"
+        if not index.is_file():
+            raise HTTPException(404, "web interface not built")
+        return FileResponse(index)  # client-side routes (/campaigns, /evidence/case_01, ...) load the app

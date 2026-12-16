@@ -320,3 +320,12 @@ def test_blocks_report_effective_state_and_errors_carry_request_id(client):
             assert b["blocks_funding"] is False
     r = client.get("/api/no-such-route")
     assert r.status_code == 404 and r.json()["request_id"] == r.headers["x-request-id"]
+
+
+def test_forwarded_requests_are_not_trusted_as_local(client):
+    before = client.get("/api/compliance").json()
+    block = next(b["block_id"] for b in before["blocks"] if b["accepted"])
+    for header in ({"X-Forwarded-For": "203.0.113.7"}, {"Forwarded": "for=203.0.113.7"}, {"X-Real-IP": "203.0.113.7"}):
+        r = client.post(f"/api/reviews/{block}", json={"decision": "uphold", "note": "via a proxy"}, headers=header)
+        assert r.status_code == 403, header
+    assert len(client.get("/api/compliance").json()["history"]) == len(before["history"])  # nothing was recorded

@@ -1,0 +1,2 @@
+# End-to-end browser tests (Playwright for Python, Chromium). After: python -m playwright install chromium
+playwright==1.66.0

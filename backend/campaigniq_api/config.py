@@ -28,6 +28,9 @@ class Config:
         "CAMPAIGNIQ_ENGINE_DIR", PROJECT_ROOT.parent / "hackerrank-orchestrate-december26" / "code"))
     dataset_dir: Path = field(default_factory=lambda: _path("CAMPAIGNIQ_DATASET_DIR", PROJECT_ROOT / "demo_data" / "dataset"))
     var_dir: Path = field(default_factory=lambda: _path("CAMPAIGNIQ_VAR_DIR", PROJECT_ROOT / "var"))
+    # Optional: serve the built web interface (frontend/dist) from this process. Off unless set.
+    static_dir: Path | None = field(default_factory=lambda: _path("CAMPAIGNIQ_STATIC_DIR", Path("."))
+                                    if os.getenv("CAMPAIGNIQ_STATIC_DIR", "").strip() else None)
     mode: str = field(default_factory=lambda: os.getenv("CAMPAIGNIQ_MODE", "demo").strip().lower())
     admin_token: str = field(default_factory=lambda: os.getenv("CAMPAIGNIQ_ADMIN_TOKEN", "").strip())
     cors_origins: tuple[str, ...] = field(default_factory=lambda: tuple(
