@@ -30,7 +30,7 @@ a plan that can be checked, not just trusted:
 ## Architecture
 
 ```mermaid
-flowchart LR
+flowchart TB
     U(["User"]) --> W
 
     subgraph WEB["Web interface: React and TypeScript"]
@@ -38,18 +38,20 @@ flowchart LR
     end
 
     subgraph API["API: FastAPI"]
+        direction LR
         R["REST endpoints"] --> J["Background jobs"]
         R --> G["Read-only guard, quota, rate limit"]
     end
 
     subgraph ENG["Decision engine: campaign_agent"]
+        direction LR
         E1["Evidence"] --> E2["Statistics"] --> E3["Allocation"] --> E4["Compliance checks"] --> E5["Validation"]
     end
 
     W -->|JSON| R
     J --> E1
     R --> DB[("SQLite: runs, reviews, jobs")]
-    E1 --> DS[("Synthetic demo dataset")]
+    ENG --> DS[("Synthetic demo dataset")]
     E4 -.->|live mode only| M["Gemini model review"]
 ```
 
@@ -59,18 +61,18 @@ result equals a direct engine call.
 ### How one decision is made
 
 ```mermaid
-flowchart TD
-    A["Decision request: budget, goal, guardrail"] --> B["Read evidence up to the cutoff date"]
+flowchart LR
+    A["Decision request"] --> B["Evidence up to the cutoff"]
     B --> C{"A/B test settled?"}
-    C -->|yes| D["Exact test and 95 percent intervals"]
-    C -->|no| E["Pending: no claim made"]
-    D --> F["Allocate budget within caps, ad limits and bookings"]
+    C -->|yes| D["Exact test, 95% interval"]
+    C -->|no| E["Pending, no claim"]
+    D --> F["Allocate within caps and limits"]
     E --> F
     F --> Q{"Compliance claim?"}
-    Q -->|supported by records| H["Exclude the ad and re-plan"]
-    Q -->|contradicted| I["Ignore the claim"]
-    Q -->|uncertain| J["Hold the money for a person"]
-    H --> K["Verifier: budget identity, limits, every cited number"]
+    Q -->|supported| H["Exclude ad, re-plan"]
+    Q -->|contradicted| I["Ignore claim"]
+    Q -->|uncertain| J["Hold money for a person"]
+    H --> K["Verifier checks every number"]
     I --> K
     J --> K
     K --> L(["Recommendation and audit trail"])
