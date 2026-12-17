@@ -55,7 +55,7 @@ image's defaults (demo, read-only). Render sets `$PORT`, which the image honours
 Not chosen: Hugging Face Spaces (Docker Spaces now appear to need a paid plan), any host that requires a payment
 card on file for a free tier.
 
-The owner creates the account, connects the repository and presses deploy. No token is needed here, and none
+`render.yaml` describes this service (free plan, Dockerfile, health check, demo and read-only). The owner creates the account, connects the repository and presses deploy. No token is needed here, and none
 should be shared in chat.
 
 ## Without a container

@@ -1,0 +1,15 @@
+# Render blueprint: one free web service built from the Dockerfile, in the public-demo configuration
+# (demo mode, read-only, synthetic data). No secrets are needed. See docs/deployment.md.
+services:
+  - type: web
+    name: campaigniq
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: CAMPAIGNIQ_MODE
+        value: demo
+      - key: CAMPAIGNIQ_READ_ONLY
+        value: "1"
