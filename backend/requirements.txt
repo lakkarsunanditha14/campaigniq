@@ -1,8 +1,11 @@
 # CampaignIQ API runtime, demo mode (the default and what a public deployment runs).
 # Includes the vendored decision engine's own imports (engine/campaign_agent): python-dotenv, jsonschema, numpy,
 # scipy. Pinned to the versions the test suite ran against.
-fastapi==0.128.8
+fastapi==0.168.1
 uvicorn==0.58.0
+# Security floors for transitive packages (known vulnerabilities in older versions).
+starlette==1.10.0
+h11==0.16.0
 pydantic==2.14.4
 python-dotenv==1.2.4
 jsonschema==4.22.0
