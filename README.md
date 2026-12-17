@@ -1,8 +1,12 @@
 <div align="center">
 
-# CampaignIQ
+<img src="docs/assets/banner.svg" alt="CampaignIQ: evidence-based budget decisions" width="100%">
 
-**A decision dashboard that shows where a campaign's next budget should go, and why.**
+<br>
+
+*"A budget is a set of bets. CampaignIQ makes sure every bet is backed by evidence you can check."*
+
+<br>
 
 [![CI](https://github.com/lakkarsunanditha14/campaigniq/actions/workflows/ci.yml/badge.svg)](https://github.com/lakkarsunanditha14/campaigniq/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
@@ -10,8 +14,14 @@
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-142%20passing-22c55e)
+
+**[What it does](#what-it-does)** · **[Architecture](#architecture)** · **[Pages](#pages)** ·
+**[Quick start](#quick-start)** · **[Quality](#quality)** · **[Docs](#documentation)**
 
 </div>
+
+<br>
 
 ![CampaignIQ overview](docs/screenshots/overview-1440x900-light.png)
 
@@ -20,39 +30,49 @@
 Marketing teams run A/B tests and ask how to split the next budget across ads and markets. CampaignIQ answers with
 a plan that can be checked, not just trusted:
 
-- **Code decides the money, not a language model.** Budgets are allocated by a deterministic engine that respects
-  every cap, limit and booking.
-- **Statistics before claims.** A/B results use exact tests; "looked better" and "proven better" are shown apart.
-- **Compliance claims are verified.** A model's claim that an ad breaks a rule is checked against the source text
-  and the ad's records. Anything uncertain waits for a person.
-- **Every decision has an audit trail**, from the question asked to the final checks, with a printable report.
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### 🎯 Code decides the money
+Budgets are allocated by a deterministic engine that respects every cap, limit and booking. A language model
+never sets a number.
+
+</td>
+<td width="50%" valign="top">
+
+### 📊 Statistics before claims
+A/B results use exact tests. "Looked better" and "proven better" are always shown apart.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### 🛡️ Compliance claims are verified
+A claim that an ad breaks a rule is checked against the source text and the ad's records. Anything uncertain
+waits for a person.
+
+</td>
+<td width="50%" valign="top">
+
+### 🧾 Every decision is audited
+From the question asked to the final checks, step by step, with a printable report.
+
+</td>
+</tr>
+</table>
 
 ## Architecture
 
 ```mermaid
-flowchart TB
-    U(["User"]) --> W
-
-    subgraph WEB["Web interface: React and TypeScript"]
-        W["7 pages with guides, charts and audit trail"]
-    end
-
-    subgraph API["API: FastAPI"]
-        direction LR
-        R["REST endpoints"] --> J["Background jobs"]
-        R --> G["Read-only guard, quota, rate limit"]
-    end
-
-    subgraph ENG["Decision engine: campaign_agent"]
-        direction LR
-        E1["Evidence"] --> E2["Statistics"] --> E3["Allocation"] --> E4["Compliance checks"] --> E5["Validation"]
-    end
-
-    W -->|JSON| R
-    J --> E1
-    R --> DB[("SQLite: runs, reviews, jobs")]
-    ENG --> DS[("Synthetic demo dataset")]
-    E4 -.->|live mode only| M["Gemini model review"]
+flowchart LR
+    U(["User"]) --> W["Web app<br>React"]
+    W -->|JSON| A["API<br>FastAPI"]
+    A --> E["Decision<br>engine"]
+    A --> DB[("SQLite")]
+    E --> D[("Demo<br>dataset")]
+    E -.->|live mode only| G["Gemini<br>review"]
 ```
 
 The API has **no decision logic of its own**: every figure comes from the engine, and a test checks that each API
@@ -61,11 +81,11 @@ result equals a direct engine call.
 ### How one decision is made
 
 ```mermaid
-flowchart LR
-    A["Decision request"] --> B["Evidence up to the cutoff"]
+flowchart TD
+    A(["📥 Decision request"]) --> B["Read evidence up to the cutoff"]
     B --> C{"A/B test settled?"}
     C -->|yes| D["Exact test, 95% interval"]
-    C -->|no| E["Pending, no claim"]
+    C -->|no| E["Pending: no claim"]
     D --> F["Allocate within caps and limits"]
     E --> F
     F --> Q{"Compliance claim?"}
@@ -75,7 +95,7 @@ flowchart LR
     H --> K["Verifier checks every number"]
     I --> K
     J --> K
-    K --> L(["Recommendation and audit trail"])
+    K --> L(["✅ Recommendation and audit trail"])
 ```
 
 ## Pages
