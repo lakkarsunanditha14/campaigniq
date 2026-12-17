@@ -8,6 +8,12 @@
 
 <br>
 
+<a href="https://campaigniq-cxkl.onrender.com"><img src="https://img.shields.io/badge/%E2%96%B6%20Live%20demo-campaigniq--cxkl.onrender.com-6366f1?style=for-the-badge" alt="Open the live demo" height="34"></a>
+
+<sub>Free hosting: the first visit after a quiet spell can take up to a minute to wake the server.</sub>
+
+<br>
+
 [![CI](https://github.com/lakkarsunanditha14/campaigniq/actions/workflows/ci.yml/badge.svg)](https://github.com/lakkarsunanditha14/campaigniq/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.168-009688?logo=fastapi&logoColor=white)

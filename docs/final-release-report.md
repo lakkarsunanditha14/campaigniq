@@ -261,10 +261,9 @@ The prepared architecture is one container: FastAPI serves the built React app. 
 read-only, synthetic data, a non-root user, a health check and `$PORT`. The recommended free host is a Render
 free web service (see `docs/deployment.md`).
 
-What is **BLOCKED**: your account, the rights confirmation and the deploy itself. There is no live URL and no
-hosted verification. As a substitute check, the image's exact file set was run locally with the image's
-environment: health reported demo and read-only; saving was refused with 403; a simulation returned 200; the
-interface and deep links were served. Docker itself has not been built here.
+**Update (later on 2026-12-17): deployed** at https://campaigniq-cxkl.onrender.com (Render free web service, built from the Dockerfile).
+Checked live: health reports demo and read-only; saving is refused with 403; all seven pages load with no errors;
+security headers are present. The GitHub CI `docker` job also builds and probes the image.
 
 Commands:
 - local: `./start.ps1` or `./start.ps1 -Production`;
@@ -300,5 +299,5 @@ Release 1.1.0, committed on top of 772595a (the commit that contains this report
 |---|---|
 | Final-year B.Tech project | **Ready.** Working full-stack system, tested end to end, documented, with honest limits. |
 | GitHub portfolio | **Ready once committed and rights are confirmed.** Nothing else outstanding. |
-| Public synthetic demo | **Ready to deploy, not deployed.** It depends on a first successful Docker build on the host. |
+| Public synthetic demo | **Deployed** at https://campaigniq-cxkl.onrender.com and checked live. |
 | Real financial production | **Not ready.** Synthetic data, no user accounts, a single SQLite process, no audit by a third party, compliance checks that cannot judge meaning. A successful synthetic demonstration is not certification for real money decisions. |

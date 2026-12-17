@@ -1,10 +1,11 @@
 # Deployment
 
-**Status: not deployed.** There is no public URL. Before anything is published:
-- the right to publish the engine code (written for the HackerRank Orchestrate challenge) must be confirmed;
-- a hosting account must be chosen and connected by the owner (no credentials are stored here);
-- the container image must be built at least once (Docker was not installed on the development machine; the CI
-  `docker` job builds the image and probes it).
+**Status: deployed** on a Render free web service from `render.yaml`: **https://campaigniq-cxkl.onrender.com**
+
+Verified on 2026-12-17 against the live site: health reports demo mode, read-only and 24 synthetic cases; saving a
+scenario is refused with 403; all seven pages load with no errors; the content security policy and security headers
+are present. The free instance sleeps after 15 minutes without traffic, so the first request after that can take
+about a minute.
 
 ## The public-demo configuration
 
