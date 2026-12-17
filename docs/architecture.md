@@ -65,9 +65,12 @@ and a test checks that none appear.
     itself unavailable there.
 
   Live mode was tested on three competition cases (see `live-test.md`).
+- **Read-only** (`CAMPAIGNIQ_READ_ONLY=1`, the container default for a public demo): on top of demo mode, the API
+  refuses saved scenarios, review decisions and live analysis for everyone, admin token or not. Simulations still
+  run and are never stored. The interface shows "Read-only demo" and disables those controls with a reason.
 
-The engine's creative notes (`creative_notes.json`, written once by its vision step) describe each image and
-video. The adapter passes them into every evidence pack, as the engine's own run does, but only for media
+The engine's creative notes (`creative_notes.json`, written once by its vision step; not part of this
+repository because it names competition media) describe each image and video. The adapter passes them into every evidence pack, as the engine's own run does, but only for media
 files that exist in the active dataset. The demo dataset has no media, so it gets none.
 
 ## Web interface
@@ -97,3 +100,39 @@ borders instead of shadows, navy #0F172A with a single indigo accent #4F46E5, an
 (#15803D positive, #B45309 warning, #B91C1C negative) that always come with an icon and a label.
 
 Diagrams (entity-relationship and sequence) are in [academic/diagrams.md](academic/diagrams.md).
+
+## API reference
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | /api/health | status, mode, live availability, dataset and engine fingerprints |
+| GET | /api/overview | latest-request and all-request totals, experiment and compliance counts, attention list |
+| GET | /api/campaigns, /api/campaigns/{id} | campaigns (`q`, `objective`, `status`, `decided_from`/`to`, `sort`, `order`) and one campaign |
+| GET | /api/cases, /api/cases/{id} | decision requests (filters, sorting, pagination) and one request in detail |
+| POST | /api/simulate | scenario plan: budget, tighter guardrail, excluded placements; not stored |
+| GET, POST | /api/scenarios | saved scenarios for a request; saving recomputes the plan on the server |
+| GET | /api/search | campaigns, requests, experiments and claims (up to 8 each) |
+| GET | /api/experiments | A/B comparisons with statistics, engine thresholds, proposed tests |
+| GET | /api/compliance | claims, verification states, queue, history, creative recommendations |
+| GET | /api/evidence/{case_id} | full evidence, trace and provenance for one request |
+| POST | /api/reviews/{block_id} | human decision (uphold or overturn) on an accepted claim; re-plans |
+| POST, GET | /api/analysis, /api/analysis/{job_id} | background engine (or live) analysis of one request |
+| GET | /api/media/{ad_id}[/{index}] | ad media listing; file previews only when `CAMPAIGNIQ_SERVE_MEDIA=1` (off by default) |
+| GET | /api/runs, /api/usage | run history; live usage and historical competition measurements |
+| GET | /api/reports/{run_id or case_id} | run export (JSON or the engine's CSV columns), or a sanitized case report |
+
+Interactive API documentation is served at `/api/docs` when the server runs.
+
+## Demo data
+
+`demo_data/generate.py` writes a **synthetic** dataset in the engine's schema:
+- three invented brands (Larkspur Coffee, Tidewell Mobile, Fernway Grocer);
+- 24 decision requests;
+- deliveries, outcome and guardrail reports, ad limits, 12 A/B tests and video drop-off.
+
+No record comes from the HackerRank Orchestrate dataset. Output is seeded, and `--check` proves it regenerates
+identically.
+
+Six hand-written compliance reviews, each labelled `demo_fixture` and **not model output**, exercise the engine's
+safeguards. One request carries a prompt-injection sentence; the allocation is unaffected because code decides
+the money.
