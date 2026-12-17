@@ -15,15 +15,15 @@ import { money, pct, shortDate, shortTime } from "@/lib/format";
 import { useOverview } from "@/lib/queries";
 
 const VERDICTS = [
-  { key: "WINNER", label: "Winner", color: "var(--positive)" },
-  { key: "INCONCLUSIVE", label: "Inconclusive", color: "var(--series-2)" },
-  { key: "PENDING", label: "Pending", color: "var(--warning)" },
-  { key: "CONFOUNDED", label: "Confounded", color: "var(--negative)" },
+  { key: "WINNER", label: "Clear winner (WINNER)", color: "var(--positive)" },
+  { key: "INCONCLUSIVE", label: "No clear difference (INCONCLUSIVE)", color: "var(--series-2)" },
+  { key: "PENDING", label: "Results not in yet (PENDING)", color: "var(--warning)" },
+  { key: "CONFOUNDED", label: "Unfair comparison (CONFOUNDED)", color: "var(--negative)" },
 ];
 const STATES = [
-  { key: "VERIFIED", label: "Supported", color: "var(--positive)" },
-  { key: "UNCERTAIN", label: "Uncertain", color: "var(--warning)" },
-  { key: "DISPROVED", label: "Contradicted", color: "var(--negative)" },
+  { key: "VERIFIED", label: "Supported by records (VERIFIED)", color: "var(--positive)" },
+  { key: "DISPROVED", label: "Contradicted (DISPROVED)", color: "var(--negative)" },
+  { key: "UNCERTAIN", label: "Needs a person (UNCERTAIN)", color: "var(--warning)" },
 ];
 
 type Basis = "latest" | "all";
@@ -39,31 +39,37 @@ function Body({ data }: { data: O }) {
   return (
     <>
       <PageHeader title="Overview"
-        description={<>Run <span className="font-mono">{data.run.id}</span>, computed {shortTime(data.run.created_at)} from {data.decision_requests} decision requests.
-          Recommended amounts are plans, not spend.</>}
-        actions={<Button asChild variant="primary"><Link to="/budget">Open Budget Optimizer</Link></Button>} />
+        description={<>Where each campaign&rsquo;s next budget should go, and what still needs a person&rsquo;s decision.{" "}
+          <span className="text-ink-3">Run <span className="font-mono">{data.run.id}</span>, computed {shortTime(data.run.created_at)}.</span></>}
+        actions={<Button asChild variant="primary"><Link to="/budget">Open Budget Optimizer</Link></Button>}
+        guide={{
+          what: <>The engine&rsquo;s recommended split of each campaign&rsquo;s latest budget across markets and ads, plus anything it could not decide alone.</>,
+          why: <>Recommended amounts are a plan: nothing has been spent. Money moves only after the evidence, the statistics and the compliance checks agree.</>,
+          next: data.compliance.awaiting_review
+            ? <>{data.compliance.awaiting_review} compliance claim{data.compliance.awaiting_review === 1 ? " is" : "s are"} waiting for a person. Start there.</>
+            : <>Nothing is waiting for review. Open a campaign, or try a different budget in the optimizer.</>,
+          nextLink: data.compliance.awaiting_review ? { to: "/compliance", label: "Open the review queue" } : { to: "/campaigns", label: "Browse campaigns" },
+        }} />
 
       <MetricStrip metrics={[
-        { label: "Campaigns", value: data.unique_campaigns, detail: `${data.decision_requests} decision requests`,
-          definition: "Distinct campaign ids across all decision requests in the dataset." },
-        { label: "Recommended spend", value: money(lr.allocated_usd), detail: `of ${money(lr.budget_usd)} available`,
-          definition: "Sum of the engine's allocations for the latest decision request of each campaign. Requests overlap, so earlier requests are not added again." },
-        { label: "Unallocated", value: money(lr.unallocated_usd), detail: "latest request per campaign",
-          definition: "Budget the engine held back because no eligible, guardrail-passing placement had room (latest request per campaign)." },
-        { label: "Budget utilization", value: pct(lr.utilization, 0), detail: `all requests: ${pct(data.all_requests.allocated_share, 0)}`,
-          definition: "Recommended ÷ available, for the latest request per campaign. The figure after it uses every request." },
-        { label: "Awaiting review", value: data.compliance.awaiting_review, tone: data.compliance.awaiting_review ? "warning" : undefined,
-          detail: `compliance claims · ${data.compliance.blocking_funding} block${data.compliance.blocking_funding === 1 ? "" : "s"} in force overall`,
-          definition: "Claims a model review made that the records neither support nor contradict. Each holds its ad unfunded until a reviewer decides." },
-        { label: "Validated decisions", value: `${data.validation.passed ?? 0}/${data.decision_requests}`,
+        { label: "Recommended budget", kind: "recommended",
+          value: <>{money(lr.allocated_usd)}<span className="ml-1 text-sm font-normal text-ink-3">of {money(lr.budget_usd)}</span></>,
+          detail: lr.unallocated_usd ? `${money(lr.unallocated_usd)} left unassigned · ${pct(lr.utilization, 0)} planned` : `all of it planned (${pct(lr.utilization, 0)})`,
+          definition: <>The engine&rsquo;s plan for the latest decision request of each campaign (allocations). Requests overlap in time, so earlier ones are not added again; across every request {pct(data.all_requests.allocated_share, 0)} is planned. Money is left unassigned (unallocated) when no eligible, guardrail-passing placement has room.</> },
+        { label: "Needs your decision", kind: "check", value: data.compliance.awaiting_review,
+          tone: data.compliance.awaiting_review ? "warning" : undefined,
+          detail: data.compliance.awaiting_review ? "compliance claims on hold" : "nothing waiting",
+          definition: <>Claims from a model review that the records neither support nor contradict (UNCERTAIN). Each keeps its ad unfunded until a reviewer decides. {data.compliance.blocking_funding} claim{data.compliance.blocking_funding === 1 ? "" : "s"} currently block funding in total.</> },
+        { label: "Automatic checks passed", kind: "check", value: `${data.validation.passed ?? 0} of ${data.decision_requests}`,
           tone: (data.validation.passed ?? 0) < data.decision_requests ? "warning" : undefined,
-          detail: (data.validation.repaired ?? 0) ? `${data.validation.repaired} rebuilt from code` : "every row passed the verifier",
-          definition: "Rows that passed the engine's verifier unchanged. Rows whose model review was rejected are rebuilt from code only." },
+          detail: (data.validation.repaired ?? 0) ? `${data.validation.repaired} rebuilt from code` : "every decision passed the verifier",
+          definition: "Decisions that passed the engine's verifier unchanged (budget, caps, eligibility, output format). A decision whose model review is rejected is rebuilt from code only." },
+        { label: "Campaigns", value: data.unique_campaigns, detail: `${data.decision_requests} decision requests`,
+          definition: "Distinct campaigns in the dataset. A decision request asks how to spend one budget for one campaign at one date." },
       ]} />
-
       <div className="mt-4 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
         <Panel>
-          <PanelHeader title="Recommended and unallocated budget by campaign"
+          <PanelHeader title="Recommended and unassigned budget by campaign"
             description={basis === "latest" ? "Latest decision request per campaign." : "Sum over all decision requests. Requests overlap; this is not unique spend."}
             actions={<>
               <Select label="Campaign" value={campaign} onChange={setCampaign} className="w-44"
@@ -74,7 +80,7 @@ function Body({ data }: { data: O }) {
           <PanelBody>
             <div className="mb-3 flex gap-4 text-xs text-ink-2">
               <span className="flex items-center gap-1.5"><span aria-hidden className="size-2.5 rounded-[2px] bg-[var(--series-1)]" />Recommended</span>
-              <span className="flex items-center gap-1.5"><span aria-hidden className="size-2.5 rounded-[2px] bg-[var(--track)]" />Unallocated</span>
+              <span className="flex items-center gap-1.5"><span aria-hidden className="size-2.5 rounded-[2px] bg-[var(--track)]" />Unassigned</span>
               <span className="ml-auto text-ink-3">Label: share recommended</span>
             </div>
             <AllocationBars label="Recommended and unallocated budget by campaign" rows={camps.map((c) => ({
@@ -82,7 +88,7 @@ function Body({ data }: { data: O }) {
               allocated: basis === "latest" ? c.latest.allocated_usd : c.allocated_usd,
               unallocated: basis === "latest" ? c.latest.unallocated_usd : c.unallocated_usd }))} />
             <Table className="mt-3">
-              <thead><tr><Th>Campaign</Th><Th className="text-right">Requests</Th><Th className="text-right">Available</Th><Th className="text-right">Recommended</Th><Th className="text-right">Unallocated</Th></tr></thead>
+              <thead><tr><Th>Campaign</Th><Th className="text-right">Requests</Th><Th className="text-right">Available</Th><Th className="text-right">Recommended</Th><Th className="text-right">Unassigned</Th></tr></thead>
               <tbody>{camps.map((c) => {
                 const b = basis === "latest" ? c.latest : c;
                 return (
@@ -101,12 +107,12 @@ function Body({ data }: { data: O }) {
 
         <div className="flex flex-col gap-4">
           <Panel>
-            <PanelHeader title="Experiment results" description={`${data.experiments.unique} completed A/B comparisons, exact tests at α = 0.05.`}
+            <PanelHeader title="What the A/B tests show" description={`${data.experiments.unique} completed comparisons. Only a winner is statistically supported.`}
               actions={<Link to="/experiments" className="text-xs font-medium text-accent hover:underline">Details</Link>} />
             <PanelBody><DistributionBar label="Experiment verdicts" parts={VERDICTS.map((v) => ({ ...v, value: data.experiments.verdicts[v.key] ?? 0 }))} /></PanelBody>
           </Panel>
           <Panel>
-            <PanelHeader title="Compliance claims" description={`${data.compliance.blocks} claims from model reviews, checked against the records.`}
+            <PanelHeader title="Compliance claims" description={`${data.compliance.blocks} claims that an ad breaks a client rule, each checked against the records.`}
               actions={<Link to="/compliance" className="text-xs font-medium text-accent hover:underline">Review queue</Link>} />
             <PanelBody><DistributionBar label="Compliance claim states" parts={STATES.map((v) => ({ ...v, value: data.compliance.states[v.key] ?? 0 }))} /></PanelBody>
           </Panel>
@@ -126,7 +132,7 @@ function Body({ data }: { data: O }) {
       </div>
 
       <Panel className="mt-4">
-        <PanelHeader title="Recent decision requests" description="Newest evidence cutoff first."
+        <PanelHeader title="Recent decision requests" description="Newest first, by the date the evidence was read up to (the cutoff)."
           actions={<Link to="/audit" className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline">Decision audit<ArrowRight aria-hidden className="size-3" /></Link>} />
         <Table>
           <thead><tr><Th>Request</Th><Th>Campaign</Th><Th>Cutoff</Th><Th className="text-right">Available</Th><Th className="text-right">Recommended</Th><Th>Funded placements</Th><Th>Status</Th></tr></thead>

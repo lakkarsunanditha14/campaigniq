@@ -234,7 +234,12 @@ export default function Campaigns() {
   const view = sp.get("view") === "requests" ? "requests" : "campaigns";
   return (
     <>
-      <PageHeader title="Campaigns" description="Every campaign in the dataset and each budget decision requested for it." />
+      <PageHeader title="Campaigns" description="Every campaign and each budget decision requested for it."
+        guide={{
+          what: "One row per campaign: its goal, how much budget it asked for and how much the engine recommends, and below, every decision request.",
+          why: "A campaign can ask several times as its results come in. The latest request reflects the newest evidence; earlier ones show how the plan changed.",
+          next: "Filter for requests that need review or fund nothing, then open one to see its markets, ads and the reasons behind the plan.",
+        }} />
       <Panel>
         <div className="flex items-center justify-between border-b border-line px-3 py-2">
           <Segmented label="View" value={view} onChange={(v) => setSp(v === "requests" ? { view: v } : {}, { replace: true })}

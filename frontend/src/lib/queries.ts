@@ -31,6 +31,8 @@ export const keys = {
 };
 
 export const useHealth = () => useQuery({ queryKey: keys.health, queryFn: api.health, refetchInterval: 30_000 });
+/** True when the server is a read-only public demo: saving actions are refused by the API, so the UI disables them. */
+export const useReadOnly = () => useHealth().data?.read_only === true;
 export const useOverview = () => useQuery({ queryKey: keys.overview, queryFn: api.overview });
 export const useCampaigns = () => useQuery({ queryKey: keys.campaigns, queryFn: api.campaigns });
 export const useCampaign = (id: string) => useQuery({ queryKey: keys.campaign(id), queryFn: () => api.campaign(id) });

@@ -7,9 +7,9 @@ Data: the synthetic demo dataset (24 requests). Mode: demo, with no model calls.
 
 | Suite | Tests | Passed | Failed | Source |
 |---|---|---|---|---|
-| API (pytest) | 48 | 48 | 0 | `docs/test-results.json` |
-| Frontend units (Vitest) | 20 | 20 | 0 | `docs/test-results.json` |
-| Browser (Playwright, Chromium) | 30 | 30 | 0 | `docs/test-results.json` |
+| API (pytest) | 65 | 65 | 0 | `docs/test-results.json` |
+| Frontend units (Vitest) | 25 | 25 | 0 | `docs/test-results.json` |
+| Browser (Playwright, Chromium) | 52 | 52 | 0 | `docs/test-results.json` |
 | TypeScript strict typecheck | – | clean | – | `npm run typecheck` |
 | Dependency audit | – | 0 vulnerabilities | – | `npm audit` |
 
@@ -29,14 +29,14 @@ Regenerate with `python scripts/record_test_results.py`.
 | Screenshot review | Chart axis ticks fell on $55 and $110. | Ticks on 1-2-2.5-5 steps. |
 | Screenshot review | The "share recommended" label disappeared when nothing was unallocated. | Label drawn on whichever segment ends the bar. |
 
-## Competition engine baseline (unchanged)
+## Decision engine (final release, 2026-12-17)
 
-These checks were run before and after the dashboard work to show that the competition artifacts were not
-touched:
-- `test_evaluator.py`: 110 tests passed.
-- `verify.sh` produced 500 rows. The verifier reported 0 issues, validation passed 500, and `output.csv` was
-  byte-identical.
-- The SHA-256 hashes of `output.csv`, `code.zip` and `chat_transcript.zip` match the saved baseline.
+Run on the engine version pinned in `engine/`, from a clean copy with no key and no cache:
+- `test_evaluator.py`: 139 tests passed, including adversarial quote and evidence tests and statistical
+  mutations that the independent checker and the evaluator must each catch.
+- 500 rows reproduced offline from saved reviews; the verifier reported 0 issues and validation passed 500.
+- Compared with the earlier output, two rows changed in one rounding field (`within_limit_whole_interval`, case_216
+  and case_456); no allocation changed. The historical submission files were not touched.
 
 The local evaluator's 500 PASS is a self-check written for this project. **It is not the official competition
 score.**

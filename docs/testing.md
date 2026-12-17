@@ -4,9 +4,9 @@ All tests run in demo mode and make no model calls.
 
 | Suite | Command | What it covers |
 |---|---|---|
-| API (48 tests) | `cd backend && python -m pytest -q tests` | See the API list below |
-| Frontend units (20 tests) | `cd frontend && npm test` | Formatting and CSV safety, scenario input rules, status labels, pagination, the segmented control, the keyboard shortcut table |
-| Browser (30 tests) | `python -m pytest e2e -q` (after `npm run build`) | See the browser list below |
+| API (65 tests) | `cd backend && python -m pytest -q tests` | See the API list below |
+| Frontend units (25 tests) | `cd frontend && npm test` | Formatting and CSV safety, scenario input rules, status labels, pagination, the segmented control, the keyboard shortcut table |
+| Browser (52 tests) | `python -m pytest e2e -q` (after `npm run build`) | See the browser list below |
 | All of the above, recorded | `python scripts/record_test_results.py` | Writes real counts to `docs/test-results.json` |
 | Demo data | `python demo_data/generate.py --check` | Regenerates from the seed and compares content hashes |
 | Web types and build | `cd frontend && npm run typecheck && npm run build` | Strict TypeScript, production build |
@@ -44,7 +44,13 @@ The browser suite runs the real API serving the production build in Chromium. It
 - experiment filters and the interval plot;
 - the audit reproduce button and expandable timeline steps;
 - theme and sidebar persistence, and the keyboard skip link;
-- no horizontal overflow at 390 px and 768 px;
+- no horizontal overflow at 360, 390, 768, 1024, 1440 and 1920 px;
+- the page guides (what / why / what next), and hiding them across pages and reloads;
+- the optimizer's numbered steps, observed leader versus supported winner, the compliance outcome order and the
+  audit stages;
+- the read-only public demo: controls disabled with a reason, and the API refusing every protected action;
+- an unreachable API explained with a retry, not a crash;
+- an accessible name on every control;
 - the content security policy;
 - saving a scenario;
 - the full review flow in the dialog;

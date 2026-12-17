@@ -5,9 +5,14 @@ an API, an application database, background jobs, a human review queue and a sev
 contains **no decision logic of its own**. Every allocation, metric, statistic, verdict and compliance state
 comes from the engine's functions, and a test checks that each API result equals a direct engine call.
 
-**Status.** Built and tested locally on synthetic demo data. **Not deployed and not published**: there is no
-remote and no public URL. Demo mode needs no API key. Live model calls are off by default and protected by an
-admin token.
+**Status.** Built and tested on synthetic demo data. Not deployed yet: there is no public URL. Demo mode needs no API key. Live model calls are off by default and protected by an
+admin token. A public deployment runs **read-only** (`CAMPAIGNIQ_READ_ONLY=1`, the container default): anyone can
+explore and run what-if simulations, and the API refuses every saving action.
+
+**New to it?** Every page opens with a short "How to read this page" panel: what the page shows, why it matters,
+and what to do next. Figures carry a small tag that says what kind of number they are: **Plan** (the engine's
+recommendation), **Estimated** (a projection, not a promise), **Historical** (measured once, in the past),
+**Live** (measured by this server now) or **Check** (an automatic or human check).
 
 ![Overview at 1440×900 (synthetic demo data)](docs/screenshots/overview-1440x900-light.png)
 
@@ -16,9 +21,13 @@ admin token.
 | ![Budget Optimizer](docs/screenshots/budget-optimizer-1440x900-light.png) | ![Experiments](docs/screenshots/experiments-1440x900-light.png) |
 | ![Compliance, dark theme](docs/screenshots/compliance-1440x900-dark.png) | ![Decision Audit, dark theme](docs/screenshots/decision-audit-1440x900-dark.png) |
 | ![Command palette](docs/screenshots/command-palette-1440x900-light.png) | ![Sample planner](docs/screenshots/experiment-planner-1440x900-light.png) |
+| ![Read-only public demo: saving is off and says why](docs/screenshots/budget-optimizer-read-only-1440x900-light.png) | ![Decision report as printed](docs/screenshots/decision-report-print-794x1123-light.png) |
 
-All screenshots are real captures of the running app, made by `python e2e/screenshots.py` at 1920×1080,
-1440×900, 1280×800, 768×1024 and 390×844 ([docs/screenshots](docs/screenshots)).
+<img src="docs/screenshots/overview-390x844-light.png" alt="Overview on a phone (390×844)" width="260">
+
+All screenshots are real captures of the running app, made by `python e2e/screenshots.py`
+([docs/screenshots](docs/screenshots)). The browser tests check every page for overflow at 360, 390, 768, 1024,
+1440 and 1920 pixels wide.
 
 ## Pages
 
@@ -46,19 +55,19 @@ an icon and a label, never by colour alone.
 ```
 
 The script checks for Python and Node.js, generates the synthetic dataset if it is missing, runs `npm ci` on the
-first run, and sets demo mode explicitly.
+first run, and sets demo mode explicitly. It uses the pinned engine in `engine/`.
 
 ## Manual setup
 
 ```
-pip install -r ../hackerrank-orchestrate-december26/code/requirements.txt   # the engine's dependencies
-pip install -r backend/requirements.txt
+pip install -r backend/requirements.txt        # API and the engine's own imports, pinned
 python demo_data/generate.py
 cd backend && python -m uvicorn campaigniq_api.main:app --port 8000          # API docs: /api/docs
 cd frontend && npm ci && npm run dev                                          # http://localhost:5173
 ```
 
-Needs Python 3.11 or later and Node.js 20 or later.
+Needs Python 3.11 or later and Node.js 22 LTS (`frontend/.nvmrc`). `backend/requirements-dev.txt` adds the test
+tools; `backend/requirements-live.txt` adds the model SDKs, which only live mode needs.
 
 On Linux or macOS the same steps work in a shell. For a single-port production build:
 
@@ -68,7 +77,10 @@ export CAMPAIGNIQ_STATIC_DIR=frontend/dist CAMPAIGNIQ_MODE=demo
 cd backend && python -m uvicorn campaigniq_api.main:app --host 127.0.0.1 --port 8000
 ```
 
-Docker is optional (a `Dockerfile` is provided; it has not been built, see [docs/deployment.md](docs/deployment.md)).
+Docker is optional. `docker build -t campaigniq .` needs nothing outside this repository, and the image starts in
+the public-demo configuration (demo mode, read-only, non-root user, health check, `$PORT` honoured). It has not
+been built by the author (Docker was not installed); CI builds and probes it. See
+[docs/deployment.md](docs/deployment.md).
 
 ## How a decision is made
 
@@ -91,21 +103,32 @@ Docker is optional (a `Dockerfile` is provided; it has not been built, see [docs
 
 The Budget Optimizer re-runs steps 3 to 5 with the user's changes. It can only make the rules stricter.
 
-## Verified results
+## Verified results (2026-12-17, on the development machine)
 
-- Dashboard: 48 API, 20 unit and 30 browser tests pass (`docs/test-results.json`).
-- Competition engine, re-checked after this work from a clean copy:
-  - 110/110 engine tests;
-  - 500 rows reproduced offline, with `output.csv` byte-identical;
+- Dashboard: 65 API, 25 unit and 52 browser tests pass (`docs/test-results.json`). The browser tests include
+  journeys for the page guides, the what-if workflow, plain-language verdicts, the compliance outcome order, the
+  audit stages, the read-only demo (interface and API), an unreachable API, widths from 360 to 1920 pixels, and
+  accessible names on every control.
+- Clean frontend install (`npm ci` from the lock file in an empty folder): typecheck, unit tests and build pass;
+  `npm audit` reports 0 vulnerabilities.
+- Decision engine (the version pinned in `engine/`), re-checked from a clean copy with no key and no cache:
+  - 139/139 engine tests, including adversarial quote and evidence tests and 7 statistical mutations that the
+    independent checker and the evaluator must each catch;
+  - 500 rows reproduced offline from saved reviews, 0 verifier issues;
   - 37/37 sample allocations;
   - local evaluator 500 PASS (a self-check, **not** an official score);
-  - independent checker with 0 violations;
-  - SHA-256 of `output.csv`, `code.zip` and `chat_transcript.zip` unchanged.
+  - independent checker with 0 violations.
+- API response times on the development machine (synthetic data, 20 requests each, median): health 17 ms, case
+  list 72 ms, experiments 92 ms, compliance 80 ms, one audit trail 64 ms, a simulation 134 ms, the overview 426 ms.
 
 ## Known limitations
 
-- **Not tested in practice:** nothing is deployed; the container image and the CI workflow have never run; the
-  browser tests use Chromium only.
+- **Not tested in practice:** nothing is deployed; the container image and the CI workflow have never run (the
+  image's file layout was started and probed without Docker); the browser tests use Chromium only; Node 22 is the
+  declared version but the local checks ran on Node 26.
+- **No linter yet:** the project has no ESLint configuration; TypeScript's strict type check is the static check.
+- **Nobody new has used it yet:** the page guides were written and tested for first-time readers, but no
+  first-time user has tried them.
 - **Live mode:** live analysis is available only through the protected API (admin token) and has no screen in
   the interface. It was tested manually with six real calls.
 - **Compliance checks:** the record check matches words and recorded facts. It cannot judge meaning, so uncertain
@@ -131,6 +154,9 @@ the money.
 ## Modes
 
 - **demo** (default): synthetic data; model keys are blanked before the engine loads; zero model calls.
+- **read-only** (`CAMPAIGNIQ_READ_ONLY=1`, for a public demo): on top of demo mode, the API refuses saved
+  scenarios, review decisions and live analysis for everyone, admin token or not. Simulations still run and are
+  never stored. The interface shows "Read-only demo" in the header and disables those controls with a reason.
 - **live**: `POST /api/analysis` with `"mode": "live"` runs one model review per case. It needs
   `GEMINI_API_KEY` and `CAMPAIGNIQ_ADMIN_TOKEN` in the backend's environment and the `X-Admin-Token` header,
   and is capped per day. See [docs/live-test.md](docs/live-test.md).
@@ -167,9 +193,9 @@ See [docs/security.md](docs/security.md).
 
 | Suite | Command | Result (recorded in `docs/test-results.json`) |
 |---|---|---|
-| API | `cd backend && python -m pytest -q tests` | 48 passed |
-| Frontend units | `cd frontend && npm test` | 20 passed |
-| Browser (Chromium) | `python -m pytest e2e -q` after `npm run build` | 30 passed |
+| API | `cd backend && python -m pytest -q tests` | 65 passed |
+| Frontend units | `cd frontend && npm test` | 25 passed |
+| Browser (Chromium) | `python -m pytest e2e -q` after `npm run build` | 52 passed |
 
 `python scripts/record_test_results.py` runs all three suites and records the real counts, which System
 Analytics then shows. The engine's own local evaluator is a self-check written for this project; **its PASS count
@@ -186,7 +212,7 @@ Nothing has been deployed; see [docs/deployment.md](docs/deployment.md).
 
 ## Documentation
 
-- [Architecture](docs/architecture.md), [security](docs/security.md), [deployment](docs/deployment.md),
+- [Final release report](docs/final-release-report.md), [first-visit walkthrough](docs/walkthrough.md), [architecture](docs/architecture.md), [security](docs/security.md), [deployment](docs/deployment.md),
   [testing](docs/testing.md)
 - Academic set: [abstract](docs/academic/abstract.md), [SRS](docs/academic/srs.md),
   [diagrams (ER and sequence)](docs/academic/diagrams.md), [modules](docs/academic/modules.md),
@@ -195,6 +221,14 @@ Nothing has been deployed; see [docs/deployment.md](docs/deployment.md).
 
 ## Engine location
 
-The backend imports the engine from `CAMPAIGNIQ_ENGINE_DIR` (default `../hackerrank-orchestrate-december26/code`).
-That engine is a competition submission. It is referenced, not copied, and this repository must not be
-published until its publication rights are confirmed.
+The backend imports the decision engine from `engine/campaign_agent`, a pinned copy of the engine package (Python
+source only: no dataset, media, creative notes, cache, traces, run output or `.env`). `engine/ENGINE_MANIFEST.json`
+records each file's SHA-256 and the source commit; `python scripts/sync_engine.py --check` (also a backend test and
+a CI step) proves the copy was not edited by hand. To update it, change the engine in its own repository and run
+`python scripts/sync_engine.py <engine code folder>`. `CAMPAIGNIQ_ENGINE_DIR` can point elsewhere.
+
+Historical run records (System Analytics, lower half) are **not** in this repository. Set `CAMPAIGNIQ_HISTORY_DIR`
+to a folder whose `evaluation/` subfolder holds them; without it that section says the records are unavailable.
+
+The engine was written by the author for the HackerRank Orchestrate December 2026 challenge, and the author holds
+the right to publish it. No competition dataset, media, problem statement or brand data is included.

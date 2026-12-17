@@ -23,6 +23,10 @@ def _money(x: Any) -> float:
         return 0.0
 
 
+class InputError(ValueError):
+    """A request the service refuses, with a message written for the user. Only these reach the client verbatim;
+    any other exception is logged and answered with a generic error and a reference id."""
+
 class Service:
     def __init__(self, engine: Engine, store: Store) -> None:
         self.engine = engine
@@ -255,11 +259,11 @@ class Service:
         known = {(p["ad"], p["scope"]) for p in base["evidence"]["pairs_eligible"]}
         bad = [list(p) for p in exclude if tuple(p) not in known]
         if bad:
-            raise ValueError(f"not an eligible pair of {case_id}: {bad}")
+            raise InputError(f"not an eligible pair of {case_id}: {bad}")
         limit = self.engine.request(case_id).secondary_limit_pct
         # A what-if may tighten the client's guardrail, never loosen it.
         if secondary_limit_pct is not None and limit is not None and secondary_limit_pct > float(limit):
-            raise ValueError(f"the guardrail limit can only be tightened: the brief allows at most {float(limit):g}%")
+            raise InputError(f"the guardrail limit can only be tightened: the brief allows at most {float(limit):g}%")
         scen = self.engine.analyze(case_id, budget_usd=budget_usd, secondary_limit_pct=secondary_limit_pct,
                                    exclude=set(map(tuple, exclude)) or None, overturned=self.overturned())
         return {"case_id": case_id, "overrides": scen["overrides"], "guardrail_limit_pct": limit,
@@ -307,7 +311,7 @@ class Service:
         if block is None:
             raise KeyError(bid)
         if not block["accepted"] and not block["human_decision"]:
-            raise ValueError("only blocks the engine accepted can be reviewed; rejected blocks failed an integrity check")
+            raise InputError("only blocks the engine accepted can be reviewed; rejected blocks failed an integrity check")
         before = self.results()[block["case_id"]]
         self.store.add_review(bid, decision, note, reviewer)
         self.ensure_current_run(trigger=f"review decision on {bid}")

@@ -8,7 +8,7 @@ export function Segmented<T extends string>({ value, options, onChange, label, c
     onChange(options[(i + dir + options.length) % options.length].value);
   };
   return (
-    <div role="radiogroup" aria-label={label} className={cn("inline-flex rounded-md border border-line-strong bg-surface p-0.5", className)}
+    <div role="radiogroup" aria-label={label} className={cn("inline-flex max-w-full flex-wrap rounded-md border border-line-strong bg-surface p-0.5", className)}
       onKeyDown={(e) => {
         if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); move(1); }
         if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); move(-1); }

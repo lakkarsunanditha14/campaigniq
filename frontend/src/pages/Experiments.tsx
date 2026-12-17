@@ -102,6 +102,33 @@ function Planner({ e, plan }: { e: Experiment; plan: SamplePlan | null }) {
   );
 }
 
+/** The result in one plain sentence, with "who looked better" and "who is proven better" kept apart. */
+function BottomLine({ e }: { e: Experiment }) {
+  const it = e.statistics.interpretation;
+  const who = (arm?: string | null) => {
+    if (!arm) return null;
+    const a = e.arms.find((x) => x.arm_id === arm);
+    return a ? `${arm} (${a.ads.join(", ")})` : arm;
+  };
+  const leader = who(it?.observed_leader), winner = who(e.statistics.winner_arm);
+  const v = e.statistics.verdict;
+  const text = v === "WINNER" ? <>{winner} did better, and the data is strong enough to say so with 95% confidence.</>
+    : v === "INCONCLUSIVE" ? <>{leader ? <>{leader} looked better, but </> : <>The arms look similar and </>}the difference could be chance. No winner is supported yet.</>
+      : v === "CONFOUNDED" ? <>{leader ? <>{leader} looked better, but </> : null}the two arms differed in more than one way, so this test cannot say what caused any difference.</>
+        : v === "PENDING" ? <>The results were not settled at the cutoff, so nothing can be concluded yet.</>
+          : <>There is not enough data to compare the arms fairly.</>;
+  return (
+    <div className="rounded-md border border-line bg-surface-2/60 px-3 py-2.5">
+      <p className="text-[13px] font-medium text-ink">{text}</p>
+      <dl className="mt-1.5 flex flex-wrap gap-x-6 gap-y-1 text-xs">
+        <div className="flex gap-1.5"><dt className="text-ink-2">Observed leader:</dt><dd className="font-mono text-ink">{it?.observed_leader ?? "none"}</dd></div>
+        <div className="flex gap-1.5"><dt className="text-ink-2">Supported winner:</dt><dd className="font-mono text-ink">{e.statistics.winner_arm ?? "none"}</dd></div>
+        <div className="flex gap-1.5"><dt className="text-ink-2">Engine verdict:</dt><dd className="font-mono text-ink">{v}</dd></div>
+      </dl>
+    </div>
+  );
+}
+
 function Detail({ e, brand }: { e: Experiment; brand: string }) {
   const p = e.statistics.primary;
   const sec = e.statistics.secondary?.arms;
@@ -113,7 +140,8 @@ function Detail({ e, brand }: { e: Experiment; brand: string }) {
       <PanelHeader title={<span className="flex items-center gap-2"><span className="font-mono">{e.comparison_id}</span><Status state={e.statistics.verdict} /></span>}
         description={<>{brand} · request <Link className="text-accent hover:underline" to={`/audit/${e.case_id}`}>{e.case_id}</Link> · reported {shortDate(e.reported_on)} · guardrail <span className="font-mono">{e.secondary_rule}</span></>} />
       <PanelBody className="space-y-5">
-        <p className="text-[13px] text-ink">{e.statistics.reason}</p>
+        <BottomLine e={e} />
+        <p className="text-xs text-ink-2"><span className="font-medium text-ink">Engine&rsquo;s reason: </span>{e.statistics.reason}</p>
 
         <div className={cn("grid gap-3", e.arms.length === 2 ? "md:grid-cols-2" : "md:grid-cols-3")}>
           {e.arms.map((a) => {
@@ -216,7 +244,12 @@ export default function Experiments() {
   return (
     <>
       <PageHeader title="Experiments"
-        description="Completed A/B comparisons, tested with exact methods on settled counts. Observed difference, statistical significance, causal reading and funding are reported separately: a significant result is not proof of cause." />
+        description="Did the change in an ad actually work? Each A/B test compares two versions of an ad on real results, with exact statistical tests."
+        guide={{
+          what: "Every completed A/B test: what was changed, the results of each version, and what the statistics allow us to say.",
+          why: <>Looking better is not the same as being better. Only a <b>supported winner</b> passed the significance test; an <b>observed leader</b> may be luck. Even a winner informs the plan but never moves money on its own.</>,
+          next: "Read the bottom line of a test first, then its numbers. For an unclear result, the sample planner shows how much more data would settle it.",
+        }} />
       <QueryView query={q} label="Loading experiments">{(data) => (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">

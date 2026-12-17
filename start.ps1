@@ -18,15 +18,16 @@ param([switch]$Production)
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$engine = if ($env:CAMPAIGNIQ_ENGINE_DIR) { $env:CAMPAIGNIQ_ENGINE_DIR } else { Join-Path $root '..\hackerrank-orchestrate-december26\code' }
+# The decision engine is the pinned copy in engine/ unless CAMPAIGNIQ_ENGINE_DIR names another one.
+$engine = if ($env:CAMPAIGNIQ_ENGINE_DIR) { $env:CAMPAIGNIQ_ENGINE_DIR } else { Join-Path $root 'engine' }
 
 function Require($cmd, $hint) {
   if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) { throw "$cmd was not found. $hint" }
 }
 Require python 'Install Python 3.11 or later.'
-Require npm 'Install Node.js 20 or later.'
+Require npm 'Install Node.js 22 LTS.'
 if (-not (Test-Path (Join-Path $engine 'campaign_agent\__init__.py'))) {
-  throw "Decision engine not found at $engine. Set CAMPAIGNIQ_ENGINE_DIR to the engine's code folder."
+  throw "Decision engine not found at $engine. Run: python scripts/sync_engine.py <engine code folder>"
 }
 
 if (-not (Test-Path (Join-Path $root 'demo_data\dataset\marketing_requests.csv'))) {

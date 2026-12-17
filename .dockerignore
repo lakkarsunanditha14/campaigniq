@@ -10,3 +10,10 @@ e2e
 **/.env
 **/.env.*
 !.env.example
+# engine runtime output and anything not needed in the image
+engine/cache
+engine/traces
+**/*.log
+**/*.sqlite-journal
+**/*.db
+scripts

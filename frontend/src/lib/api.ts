@@ -152,7 +152,7 @@ export type Evidence = {
 };
 
 export type Health = {
-  status: string; version: string; mode: string; live_review: { available: boolean; reason: string };
+  status: string; version: string; mode: string; read_only?: boolean; live_review: { available: boolean; reason: string };
   synthetic_demo_data: boolean; cases: number; current_run_id: string; engine_hash: string; dataset_hash: string;
   uptime_s: number; dataset_available: boolean; history_available: boolean;
 };

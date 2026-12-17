@@ -7,8 +7,11 @@
     cannot call a model.
   - Keys are never returned by the API. A test checks that the health response contains no secrets or paths.
 - **Paid model calls (live mode).** They need `CAMPAIGNIQ_ADMIN_TOKEN` and the `X-Admin-Token` header (compared
-  in constant time), and are capped by `CAMPAIGNIQ_MAX_LIVE_CASES_PER_DAY`. The cap counts all live calls ever
-  recorded by the server, which is stricter than a daily limit.
+  in constant time), and are capped by `CAMPAIGNIQ_MAX_LIVE_CASES_PER_DAY` per UTC day (see SEC-01 below).
+- **Public demo (read-only).** With `CAMPAIGNIQ_READ_ONLY=1` the API itself refuses saved scenarios, review
+  decisions and live analysis with 403 for every caller, with or without the admin token. The interface disables
+  those controls and says why, but the protection is the server's, not the browser's. Simulations still run and
+  are never stored.
 - **Human review decisions** change plans, so:
   - with an admin token set, they require it;
   - without one, they are accepted only from the same machine;
@@ -36,14 +39,38 @@
 The prompt-injection probe in the demo data (case_08) is treated as data. A test checks that it does not
 change the plan.
 
+## Fixed in the final release
+
+**SEC-01: the live-review limit could be exceeded by parallel requests.** The old check counted finished calls,
+then started a job; several requests arriving together all passed the check before any of them finished.
+
+- *Now:* the count and the job's reservation happen in one SQLite transaction (`BEGIN IMMEDIATE`). Queued, running
+  and finished jobs all hold their slot for that UTC day. A job that fails releases its slot; one that ran is
+  counted as used. After a restart, queued jobs are released and running ones are counted, so a crash cannot
+  refund work that may have reached the model.
+- *Order of checks:* read-only refusal, then whether live mode is available, then the admin token, then the
+  atomic reservation. A request without a valid token reserves nothing.
+- *Tests:* three parallel requests with a limit of one return 202, 429, 429; two separate store objects on the
+  same database cannot both reserve the last slot; the limit resets per UTC day.
+
+**SEC-02: job errors could reveal server file paths.** A failed background job stored the raw exception text,
+which could include absolute paths, and the job-status endpoint returned it.
+
+- *Now:* the client sees "the analysis could not be completed (reference err_...); the details are in the server
+  log". The full exception is written to the server log under the same reference, so an operator can find it.
+- *Also:* only the API's own input errors (`InputError`) are explained to the client. Any other unexpected error
+  becomes a generic 500 with a request ID.
+- *Tests:* a worker failure whose message contains a file path never reaches the client, and the reference appears
+  in the log.
+
 ## Known limits
 
 - Behind a reverse proxy the rate limit sees the proxy's address, so all visitors share one budget. Set
   limits at the proxy too.
 - No user accounts. The admin token is a single shared secret, and the decision history records "admin" or
   "local reviewer", not a person.
-- With an admin token set, the web interface cannot submit reviews (it has no token field). A public
-  deployment is therefore read-only for reviews, which matches the brief's "demo is read-only".
+- With an admin token set, the web interface cannot submit reviews (it has no token field). A public deployment
+  should use `CAMPAIGNIQ_READ_ONLY=1`, which refuses saving actions for everyone.
 - SQLite suits one server process. Several replicas would need a shared database.
 - No independent penetration test has been done.
 

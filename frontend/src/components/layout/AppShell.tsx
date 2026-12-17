@@ -79,9 +79,10 @@ function SystemStatus() {
       {data && (
         <Tip content={data.mode === "demo"
           ? `Demo mode: no model calls are made. ${data.synthetic_demo_data ? "The dataset is synthetic: invented brands and numbers." : "Dataset: " + data.dataset_hash}`
+            + (data.read_only ? " Read-only: saving scenarios and review decisions are turned off on this server." : "")
           : `Live mode: ${data.live_review.reason}`}>
           <span tabIndex={0} className="hidden items-center gap-1.5 rounded-[4px] border border-line px-1.5 py-0.5 font-medium text-ink-2 sm:inline-flex">
-            {data.mode === "demo" ? "Demo" : "Live"}{data.synthetic_demo_data && <span className="font-normal text-ink-3">· synthetic data</span>}
+            {data.mode === "demo" ? (data.read_only ? "Read-only demo" : "Demo") : "Live"}{data.synthetic_demo_data && <span className="font-normal text-ink-3">· synthetic data</span>}
           </span>
         </Tip>
       )}

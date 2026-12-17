@@ -1,10 +1,7 @@
-# CampaignIQ CI. Not yet run on GitHub: the repository has no remote (publication rights not confirmed).
+# CampaignIQ CI.
 #
-# The decision engine lives in a separate repository. The backend and browser jobs check it out using:
-#   repository variable ENGINE_REPOSITORY  (owner/name of the engine repo)
-#   secret ENGINE_REPO_TOKEN               (read-only token, only needed if that repo is private)
-# Until ENGINE_REPOSITORY is set those jobs FAIL with an explicit message rather than being skipped,
-# so a green run always means the engine was really tested.
+# Everything needed is in this repository: the decision engine is the pinned copy in engine/ (checked against
+# engine/ENGINE_MANIFEST.json), the data is the synthetic demo set, and no job calls a model or needs a secret.
 name: CI
 
 on:
@@ -25,17 +22,21 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: No API keys or env files committed
+      - name: No API keys, env files or generated output committed
         run: |
           if git ls-files | grep -E '(^|/)\.env(\.|$)' | grep -v '\.env\.example$'; then
             echo "::error::an env file is tracked"; exit 1; fi
-          if git grep -nE 'AIza[0-9A-Za-z_-]{35}|sk-ant-[0-9A-Za-z_-]{20,}' -- . ':!*.png'; then
-            echo "::error::something that looks like an API key is tracked"; exit 1; fi
+          if git grep -nE 'AIza[0-9A-Za-z_-]{35}|sk-ant-[0-9A-Za-z_-]{20,}|gh[pousr]_[0-9A-Za-z]{36}' -- . ':!*.png'; then
+            echo "::error::something that looks like a credential is tracked"; exit 1; fi
+          if git ls-files | grep -E '(^|/)(var|dist|node_modules|cache|traces)/|\.log$|\.sqlite-wal$'; then
+            echo "::error::generated output is tracked"; exit 1; fi
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - name: Demo data is reproducible from its seed
         run: python demo_data/generate.py --check
+      - name: The vendored engine matches its manifest
+        run: python scripts/sync_engine.py --check
 
   frontend:
     runs-on: ubuntu-latest
@@ -47,7 +48,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version-file: frontend/.nvmrc
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
@@ -62,39 +63,47 @@ jobs:
           path: frontend/dist
           retention-days: 3
 
-  backend-and-browser:
-    needs: frontend
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+  backend:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     env:
-      CAMPAIGNIQ_ENGINE_DIR: ${{ github.workspace }}/engine/code
       PYTHONUTF8: "1"
     steps:
-      - name: Engine repository is configured
-        env:
-          ENGINE_REPOSITORY: ${{ vars.ENGINE_REPOSITORY }}
-        run: |
-          if [ -z "$ENGINE_REPOSITORY" ]; then
-            echo "::error::Set the repository variable ENGINE_REPOSITORY (owner/name of the decision engine repo)."
-            exit 1
-          fi
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with:
-          repository: ${{ vars.ENGINE_REPOSITORY }}
-          token: ${{ secrets.ENGINE_REPO_TOKEN || github.token }}
-          path: engine
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           cache: pip
-      - name: Install
-        run: |
-          pip install -r engine/code/requirements.txt -r backend/requirements.txt -r e2e/requirements.txt
-          python -m playwright install --with-deps chromium
+          cache-dependency-path: backend/requirements*.txt
+      - run: pip install -r backend/requirements-dev.txt
       - name: API tests (demo mode, no model calls)
         working-directory: backend
         run: python -m pytest -q tests
+      - name: Known vulnerabilities in the runtime dependencies
+        if: matrix.os == 'ubuntu-latest'
+        run: pip install pip-audit && pip-audit -r backend/requirements.txt
+
+  browser:
+    needs: frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - name: Install
+        run: |
+          pip install -r backend/requirements-dev.txt
+          python -m playwright install --with-deps chromium
       - uses: actions/download-artifact@v4
         with:
           name: web-dist
@@ -109,3 +118,22 @@ jobs:
           path: test-results/
           if-no-files-found: ignore
           retention-days: 7
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t campaigniq .
+      - name: The image starts read-only, healthy, and refuses protected actions
+        run: |
+          docker run -d --name ciq -p 8000:8000 campaigniq
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8000/api/health && break; sleep 2; done
+          curl -fs http://127.0.0.1:8000/api/health | python -c "import json,sys; h=json.load(sys.stdin); assert h['read_only'] and h['mode']=='demo', h"
+          code=$(curl -s -o refused.json -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+                 -d '{"case_id":"case_01","name":"x"}' http://127.0.0.1:8000/api/scenarios)
+          test "$code" = 403 && grep -q 'read-only public demo' refused.json
+          test "$(docker inspect -f '{{.Config.User}}' ciq)" = campaigniq
+          curl -fs http://127.0.0.1:8000/ | grep -q '<div id="root">'
+      - if: always()
+        run: docker logs ciq || true

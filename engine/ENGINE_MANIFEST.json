@@ -1,0 +1,28 @@
+{
+  "package": "campaign_agent",
+  "source_commit": "8c91009edb7de119931e7c0dd4d9f0e91c1f8b79",
+  "source_had_uncommitted_changes": false,
+  "engine_sha256": "0ebb2850a071729acb39f797f2a1b380a0d12dda4951a75ff3acea511d71152c",
+  "files": {
+    "__init__.py": "3382a269e8270a3060da26b844ea445c4a953ffa6a36db74fe7d3818bf6096da",
+    "allocator.py": "889b3dde086e977c75e8da50b521615883375a21651dce6e5837f07fe61a066b",
+    "assemble.py": "3174b093624f9734148bac48ba6041c350735cd7105c914be7c734adfe58b5b0",
+    "batching.py": "8988005941b6d626be967ce7baa8004df6875c85fb14afef39ab100ca6073a10",
+    "config.py": "a9aba2f3c6fcb0fbe95cc21ec94ffb4d949b639287473ed67f4c15fd3de36934",
+    "contracts.py": "36b6ce99ae23baddb4ed4035f4e41192bde277ff567a4abb4e5e1b86fb802331",
+    "data.py": "236ef9521deae4528b2090ada6e92f8000d161debbb3111d13d35b6ac13e569c",
+    "evidence.py": "22f888a51bfa932d94b87bc96db44db7d047e7e1e0c363086a12f5b41d05e2ab",
+    "experiments.py": "23b0c540d55aee1b723cc9db206572de30f3692881c1000056ca6f0d4401d18a",
+    "llm.py": "f19d9f0eb7ee11e5eaf3fc7d18b19a72a3605cb0a1b53d64403b816139371e3b",
+    "manifest.py": "a8adbf96175ba9a1fe722b59d05180cd487f7e2ca9428d46c70d545da9ab9593",
+    "media.py": "a30e0355af48984eee189c8e061a702b871ac8f84d37b1d1597143f416b3d40a",
+    "metrics.py": "3fcd24c05295ca2547feb6106c35554b5edb8b25aca5a4f282e4e3d464882603",
+    "requirements.py": "c69fbc73a18d44ad1bfff213daeab3d77b8414a2aa0584601ada02fd4a6dee95",
+    "reviewer.py": "fd1db18ad9f7c71cdfef6ebe07672572924cce2a193f01126369dbfaef3c97a5",
+    "stats.py": "215ba0e006b5a06b9e307dd6ce9a57362862083726f2f979a0a547b8e9d388f3",
+    "uncertainty.py": "a58209f5a957868c3f3cd1e901b417a3a4171aa1cb8218f578b93a15b8ea6ccb",
+    "validation.py": "e6076816c312a0aceecf95c3ccb27bd7da54ff23f8b5256208fab4d773d77ef3",
+    "violation.py": "8497f610420208d7182d31cf895a820a8ad570900e9535fd29b6967e130e552f"
+  },
+  "note": "Copied by scripts/sync_engine.py. Edit the engine in its own repository and sync again; do not edit these files here."
+}

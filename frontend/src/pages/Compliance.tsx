@@ -11,7 +11,7 @@ import { Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
 import { Segmented } from "@/components/ui/segmented";
 import { apiUrl, type Block, type Compliance as C, type CreativeRec, type Evidence, type PlanView } from "@/lib/api";
 import { cn, money, shortTime } from "@/lib/format";
-import { useCompliance, useEvidence, useMedia, useReview } from "@/lib/queries";
+import { useCompliance, useEvidence, useMedia, useReadOnly, useReview } from "@/lib/queries";
 
 type Filter = "queue" | "all" | "applied" | "rejected" | "decided";
 const FILTERS: Record<Filter, (b: Block) => boolean> = {
@@ -108,22 +108,62 @@ function ReviewDialog({ block, open, onOpenChange, onDone }:
   );
 }
 
+/** The three outcomes of the records check, always in this order, with the claim's own outcome marked. */
+const OUTCOMES = [
+  { state: "VERIFIED", title: "Supported", text: "The records confirm what the claim says about the ad. The ad is kept out of that market." },
+  { state: "DISPROVED", title: "Contradicted", text: "A fact in the claim is false. The claim is ignored and funding is unchanged." },
+  { state: "UNCERTAIN", title: "Can’t tell", text: "The records neither confirm nor contradict it. The ad’s money is held until a person decides." },
+] as const;
+
+function OutcomeSequence({ current, skipped }: { current: string | null; skipped: boolean }) {
+  return (
+    <div className="@container">
+    <ol className="grid gap-2 @xl:grid-cols-3" aria-label="Possible outcomes of the records check">
+      {OUTCOMES.map((o) => {
+        const on = !skipped && current === o.state;
+        return (
+          <li key={o.state} aria-current={on ? "step" : undefined}
+            className={cn("rounded-md border px-2.5 py-2 text-xs", on ? "border-accent bg-accent-soft" : "border-line text-ink-2 opacity-80")}>
+            <div className="flex flex-wrap items-center justify-between gap-x-2">
+              <span className="font-medium text-ink">{o.title}</span>
+              <span className="font-mono text-[10px] text-ink-3">{o.state}</span>
+            </div>
+            <p className="mt-0.5">{o.text}</p>
+            {on && <p className="mt-1 font-medium text-accent">This claim</p>}
+          </li>
+        );
+      })}
+    </ol>
+    </div>
+  );
+}
+
 function ClaimDetail({ b, onDecided }: { b: Block; onDecided: (r: { before: PlanView; after: PlanView; decision: string; block: string }) => void }) {
   const ev = useEvidence(b.case_id);
   const [open, setOpen] = useState(false);
+  const readOnly = useReadOnly();
   const canReview = b.accepted || !!b.human_decision;
   return (
     <Panel>
       <PanelHeader title={<span className="font-mono">{b.block_id}</span>}
         description={<>Request <Link to={`/audit/${b.case_id}`} className="text-accent hover:underline">{b.case_id}</Link> · source {b.review_source}</>}
-        actions={canReview && <Button variant={b.routing === "human_review" ? "primary" : "secondary"} size="sm" onClick={() => setOpen(true)}>
-          {b.human_decision ? "Revise decision" : "Record decision"}</Button>} />
+        actions={canReview && (readOnly
+          ? <span className="text-xs text-ink-3" title="Review decisions are turned off in the read-only public demo">Read-only demo: decisions are off</span>
+          : <Button variant={b.routing === "human_review" ? "primary" : "secondary"} size="sm" onClick={() => setOpen(true)}>
+            {b.human_decision ? "Revise decision" : "Record decision"}</Button>)} />
       <PanelBody className="space-y-5">
         <div className="grid gap-x-6 gap-y-2 sm:grid-cols-3">
           <div><SectionLabel>1 · Quote check</SectionLabel><Status state={b.requirement_status} /></div>
           <div><SectionLabel>2 · Records check</SectionLabel>{b.quote_accepted ? <Status state={b.violation_state} /> : <span className="text-xs text-ink-3">Skipped: the quote failed</span>}</div>
           <div><SectionLabel>3 · Effect on funding</SectionLabel>
-            <span className="text-xs font-medium text-ink">{!b.accepted ? "None: claim rejected" : b.blocks_funding ? "Ad excluded in this market" : "Allowed after review"}</span></div>
+            <span className="text-xs font-medium text-ink">{!b.accepted ? "None: claim rejected" : !b.blocks_funding ? "Allowed after review"
+              : b.violation_state === "UNCERTAIN" && !b.human_decision ? "Ad’s money held until a person decides" : "Ad excluded in this market"}</span></div>
+        </div>
+
+        <div>
+          <SectionLabel>Records check: the three possible outcomes</SectionLabel>
+          <OutcomeSequence current={b.violation_state} skipped={!b.quote_accepted} />
+          {!b.quote_accepted && <p className="mt-1 text-xs text-ink-3">Not reached: the quote did not match the requirement it cites, so the claim was rejected first.</p>}
         </div>
 
         <div className="grid gap-5 lg:grid-cols-2">
@@ -189,11 +229,15 @@ function Body({ data }: { data: C }) {
   return (
     <>
       <MetricStrip className="mb-4" metrics={[
-        { label: "Claims checked", value: data.blocks.length, definition: "Compliance claims made by model reviews. Each is checked before it can affect money." },
-        { label: "Review required", value: data.queue.length, tone: data.queue.length ? "warning" : undefined, definition: "Accepted claims the records neither support nor contradict. The ad is held unfunded until a person decides." },
-        { label: "Blocks in force", value: data.blocks.filter((b) => b.blocks_funding).length, definition: "Claims that currently exclude an ad from a market." },
-        { label: "Rejected automatically", value: count("rejected"), definition: "Claims whose quote did not match the source or that the records contradict. They have no effect." },
-        { label: "Reviewer decisions", value: data.history.length, definition: "Every decision is kept; the latest per claim applies." },
+        { label: "Needs a person", kind: "check", value: data.queue.length, tone: data.queue.length ? "warning" : undefined,
+          detail: data.queue.length ? "ads held until decided" : "nothing waiting",
+          definition: "Claims the records neither support nor contradict (UNCERTAIN). The ad is held unfunded until a person decides." },
+        { label: "Keeping an ad out", kind: "check", value: data.blocks.filter((b) => b.blocks_funding).length,
+          detail: "claims in force now", definition: "Claims that currently exclude an ad from a market (blocks in force)." },
+        { label: "Rejected automatically", kind: "check", value: count("rejected"), detail: "no effect on money",
+          definition: "Claims whose quote did not match the source, or that the records contradict. They change nothing." },
+        { label: "Claims checked", value: data.blocks.length, detail: `${data.history.length} reviewer decision${data.history.length === 1 ? "" : "s"} recorded`,
+          definition: "Every claim a model review made that an ad breaks a client rule. Every reviewer decision is kept; the latest per claim applies." },
       ]} />
 
       {outcome && (
@@ -256,7 +300,12 @@ export default function Compliance() {
   return (
     <>
       <PageHeader title="Compliance"
-        description="When a model review claims an ad breaks a client requirement, the quote is matched to the source text and the claim is checked against records the model did not write. Only then can it hold money back." />
+        description="Claims that an ad breaks one of the client’s rules, and what each claim was allowed to do to the budget."
+        guide={{
+          what: "Each claim a model review made, the exact rule it quotes, and two independent checks: does the quote match the rule, and do the ad’s own records back the claim?",
+          why: "A model can misquote a rule or describe an ad wrongly. A claim can affect money only after both checks pass; if the records can’t tell, the ad’s money is held, never moved elsewhere.",
+          next: "Work through the queue: read the rule, the claim and the creative, then uphold or overturn it with a short note.",
+        }} />
       <QueryView query={q} label="Loading compliance claims">{(d) => <Body data={d} />}</QueryView>
     </>
   );

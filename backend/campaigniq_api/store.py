@@ -34,6 +34,11 @@ CREATE TABLE IF NOT EXISTS scenarios (
     id TEXT PRIMARY KEY, created_at TEXT NOT NULL, case_id TEXT NOT NULL, name TEXT NOT NULL,
     inputs_json TEXT NOT NULL, result_json TEXT NOT NULL, author TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS scenarios_case ON scenarios(case_id, created_at);
+CREATE TABLE IF NOT EXISTS live_quota (
+    job_id TEXT PRIMARY KEY REFERENCES jobs(id), day TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('reserved','used','released')),
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS live_quota_day ON live_quota(day, status);
 """
 
 
@@ -96,6 +101,39 @@ class Store:
                 (jid, kind, "queued", now(), json.dumps(payload)))
         return jid
 
+    def reserve_live_job(self, payload: dict, limit: int, day: str) -> tuple[str | None, int]:
+        """Atomically reserve one of the day's live model reviews and create its job.
+
+        The count of the day's reserved and used slots and the insert of the new job and its reservation happen in one
+        write transaction (BEGIN IMMEDIATE: SQLite's write lock, so also across processes sharing the database), so
+        concurrent requests can never all see room and all start. Returns (job id, slots in use) or (None, slots in use)
+        when the limit is reached."""
+        with self._lock:
+            self._con.execute("BEGIN IMMEDIATE")
+            try:
+                used = self._con.execute("SELECT COUNT(*) FROM live_quota WHERE day=? AND status IN ('reserved','used')",
+                                         (day,)).fetchone()[0]
+                if used >= limit:
+                    self._con.rollback()
+                    return None, used
+                jid, ts = "job_" + uuid.uuid4().hex[:12], now()
+                self._con.execute("INSERT INTO jobs (id, kind, status, created_at, input_json) VALUES (?,?,?,?,?)",
+                                  (jid, "analysis", "queued", ts, json.dumps(payload)))
+                self._con.execute("INSERT INTO live_quota VALUES (?,?,?,?,?)", (jid, day, "reserved", ts, ts))
+                self._con.commit()
+                return jid, used + 1
+            except BaseException:
+                self._con.rollback()
+                raise
+
+    def settle_live_job(self, jid: str, used: bool) -> None:
+        """A finished live job keeps its slot ('used'); a failed one gives it back ('released')."""
+        self._w("UPDATE live_quota SET status=?, updated_at=? WHERE job_id=? AND status='reserved'",
+                ("used" if used else "released", now(), jid))
+
+    def live_slots_in_use(self, day: str) -> int:
+        return self._q("SELECT COUNT(*) n FROM live_quota WHERE day=? AND status IN ('reserved','used')", (day,))[0]["n"]
+
     def job_started(self, jid: str) -> None:
         self._w("UPDATE jobs SET status='running', started_at=? WHERE id=?", (now(), jid))
 
@@ -113,11 +151,19 @@ class Store:
         return r
 
     def fail_unfinished_jobs(self) -> int:
-        """Jobs left queued or running by a previous process can never finish: mark them failed, visibly."""
+        """Jobs left queued or running by a previous process can never finish: mark them failed, visibly.
+
+        Live quota on restart: a job that was still queued never reached the model, so its slot is released; a job
+        that was running may already have called the model, so its slot stays counted ('used')."""
+        ts = now()
         with self._lock, self._con:
+            self._con.execute("UPDATE live_quota SET status='released', updated_at=? WHERE status='reserved' AND job_id IN "
+                              "(SELECT id FROM jobs WHERE status='queued')", (ts,))
+            self._con.execute("UPDATE live_quota SET status='used', updated_at=? WHERE status='reserved' AND job_id IN "
+                              "(SELECT id FROM jobs WHERE status='running')", (ts,))
             return self._con.execute("UPDATE jobs SET status='failed', finished_at=?, error=? "
                                      "WHERE status IN ('queued','running')",
-                                     (now(), "interrupted: the server stopped before the job finished")).rowcount
+                                     (ts, "interrupted: the server stopped before the job finished")).rowcount
 
     # ---------------------------------------------------------------- reviews
     def add_review(self, block_id: str, decision: str, note: str, reviewer: str) -> int:

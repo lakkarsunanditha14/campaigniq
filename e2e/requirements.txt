@@ -1,2 +1,2 @@
-# End-to-end browser tests (Playwright for Python, Chromium). After: python -m playwright install chromium
-playwright==1.66.0
+# End-to-end browser tests: the same pins as the backend's development requirements.
+-r ../backend/requirements-dev.txt

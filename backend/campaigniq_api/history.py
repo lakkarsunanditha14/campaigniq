@@ -68,6 +68,12 @@ def _evaluator(text: str) -> dict:
     return out
 
 
+def historical_unavailable() -> dict:
+    """The answer when no historical record folder is configured (CAMPAIGNIQ_HISTORY_DIR unset)."""
+    return {"scope": "Historical records are not included in this deployment (CAMPAIGNIQ_HISTORY_DIR is not set).",
+            "sources": [], "missing": sorted(FILES)}
+
+
 def historical(engine_dir: Path, project_root: Path) -> dict:
     found = {k: engine_dir / v for k, v in FILES.items()}
     present = {k: p for k, p in found.items() if p.is_file()}

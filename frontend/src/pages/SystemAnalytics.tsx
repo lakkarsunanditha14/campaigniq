@@ -23,13 +23,15 @@ function Live({ health, runs, usage }: { health: Health; runs: { items: Run[]; c
         <span className="text-xs text-ink-3">Measured live; refreshes every 30 s</span>
       </div>
       <MetricStrip metrics={[
-        { label: "Backend", value: health.status === "ok" ? "Online" : "Degraded", tone: health.status === "ok" ? undefined : "negative", detail: `version ${health.version} · up ${uptime(health.uptime_s)}` },
-        { label: "Mode", value: health.mode === "demo" ? "Demo" : "Live", detail: health.live_review.reason },
-        { label: "Dataset", value: health.dataset_available ? "Available" : "Missing", tone: health.dataset_available ? undefined : "negative",
+        { label: "Server", kind: "live", value: health.status === "ok" ? "Online" : "Degraded", tone: health.status === "ok" ? undefined : "negative",
+          detail: `version ${health.version} · up ${uptime(health.uptime_s)}` },
+        { label: "Mode", kind: "live", value: health.mode === "demo" ? (health.read_only ? "Read-only demo" : "Demo") : "Live",
+          detail: `${num(usage.model_calls)} model calls by this server`,
+          definition: <>{health.live_review.reason}. {usage.note}{health.read_only ? " Saving and review decisions are turned off on this server." : ""}</> },
+        { label: "Data", kind: "live", value: health.dataset_available ? "Available" : "Missing", tone: health.dataset_available ? undefined : "negative",
           detail: `${health.cases} requests${health.synthetic_demo_data ? " · synthetic" : ""}` },
-        { label: "Engine run time", value: current ? `${num(current.seconds, 2)} s` : "–", detail: "to plan every request, this run",
+        { label: "Planning time", kind: "live", value: current ? `${num(current.seconds, 2)} s` : "–", detail: "for every request, this run",
           definition: "Wall time the engine took to plan all requests for the current run, measured by this server when the run was created." },
-        { label: "Model calls", value: num(usage.model_calls), detail: "made by this server", definition: usage.note },
       ]} />
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
         <Panel>
@@ -70,7 +72,7 @@ function Live({ health, runs, usage }: { health: Health; runs: { items: Run[]; c
 
 function Historical({ h }: { h: History }) {
   if (!h.sources.length) {
-    return <EmptyState title="No historical measurements found">The engine's evaluation files were not found next to this server. Set CAMPAIGNIQ_ENGINE_DIR to the engine folder to show them.</EmptyState>;
+    return <EmptyState title="Historical records unavailable">This deployment does not include the engine's historical run records, so there is nothing to show here. Live figures above are unaffected. To show them, set CAMPAIGNIQ_HISTORY_DIR to a folder whose evaluation/ subfolder holds those records.</EmptyState>;
   }
   const totals = h.usage?.reduce((a, u) => ({ calls: a.calls + u.calls, input: a.input + u.input_tokens, output: a.output + u.output_tokens, thinking: a.thinking + u.thinking_tokens }),
     { calls: 0, input: 0, output: 0, thinking: 0 });
@@ -83,12 +85,11 @@ function Historical({ h }: { h: History }) {
         <p className="text-xs text-ink-2">{h.scope}</p>
       </div>
       <MetricStrip metrics={[
-        { label: "Model calls", value: totals ? num(totals.calls) : "–", detail: h.run ? `for ${num(h.run.requests)} requests` : undefined },
-        { label: "Input tokens", value: totals ? compact(totals.input) : "–" },
-        { label: "Output tokens", value: totals ? compact(totals.output) : "–" },
-        { label: "Thinking tokens", value: totals ? compact(totals.thinking) : "–" },
-        { label: "Estimated cost", value: costTotal ? `$${costTotal}` : "–", detail: "at assumed list rates", definition: h.cost?.note },
-        { label: "Actual charge", value: h.cost?.actual_charge?.split(" ")[0] ?? "–", detail: h.cost?.actual_charge?.split(" ").slice(1).join(" ") || undefined },
+        { label: "Model calls", kind: "historical", value: totals ? num(totals.calls) : "–", detail: h.run ? `for ${num(h.run.requests)} requests` : undefined },
+        { label: "Tokens", kind: "historical", value: totals ? compact(totals.input + totals.output + totals.thinking) : "–",
+          detail: totals ? `${compact(totals.input)} in · ${compact(totals.output)} out · ${compact(totals.thinking)} thinking` : undefined },
+        { label: "Cost at list prices", kind: "estimated", value: costTotal ? `$${costTotal}` : "–", detail: "at assumed list rates", definition: h.cost?.note },
+        { label: "Actually charged", kind: "historical", value: h.cost?.actual_charge?.split(" ")[0] ?? "–", detail: h.cost?.actual_charge?.split(" ").slice(1).join(" ") || undefined },
       ]} />
 
       <div className="grid gap-4 xl:grid-cols-2">
@@ -166,7 +167,12 @@ export default function SystemAnalytics() {
   const usage = useUsage();
   return (
     <>
-      <PageHeader title="System Analytics" description="Live figures from this server, then historical measurements of the competition run. The two are kept apart." />
+      <PageHeader title="System Analytics" description="Is the system healthy, and what did the full run cost? Live figures and historical ones are kept apart."
+        guide={{
+          what: "First, live figures read from this server now. Below, figures measured once during the historical 500-request run, when that record is available.",
+          why: "Live figures tell you whether this deployment works. Historical figures show what a real run used (model calls, tokens, estimated cost). They do not change here.",
+          next: "If a live figure is red, check the server. If the historical section says unavailable, this deployment does not include that run’s records.",
+        }} />
       <div className="space-y-8">
         <QueryView query={health}>{(h) => <QueryView query={runs}>{(r) => <QueryView query={usage}>{(u) => <Live health={h} runs={r} usage={u} />}</QueryView>}</QueryView>}</QueryView>
         <QueryView query={usage}>{(u) => <Historical h={u.historical} />}</QueryView>

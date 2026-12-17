@@ -1,5 +1,5 @@
 import { Download, Play, RotateCcw, Save } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { CompareBars } from "@/charts/charts";
 import { EmptyState, ErrorState, Loading, QueryView } from "@/components/feedback";
@@ -14,7 +14,7 @@ import { Table, Td, Th } from "@/components/ui/table";
 import { Definition } from "@/components/ui/tooltip";
 import type { CaseDetail, CaseRow, PlanPair, Scenario, Simulation, SimulationInput } from "@/lib/api";
 import { byId, cn, download, money, num, pct, shortDate, shortTime, toCsv } from "@/lib/format";
-import { useCampaigns, useCaseDetail, useCases, useSaveScenario, useScenarios, useSimulate } from "@/lib/queries";
+import { useCampaigns, useCaseDetail, useCases, useReadOnly, useSaveScenario, useScenarios, useSimulate } from "@/lib/queries";
 import { budgetError, limitError, ruleLimit, scenarioBody } from "@/lib/scenario";
 
 const BINDING: Record<string, string> = {
@@ -34,9 +34,20 @@ function reasonText(p: PlanPair) {
 
 type Inputs = { budget: string; limit: string; offered: Set<string> };
 
+/** A numbered step of the what-if workflow. */
+function Step({ n, children }: { n: number; children: ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-2">
+      <span aria-hidden className="grid size-5 place-items-center rounded-full bg-accent-soft text-[11px] font-semibold text-accent">{n}</span>
+      <span><span className="sr-only">Step {n}: </span>{children}</span>
+    </span>
+  );
+}
+
 function Workspace({ caseRow, detail, brand }: { caseRow: CaseRow; detail: CaseDetail; brand: string }) {
   const sim = useSimulate();
   const save = useSaveScenario();
+  const readOnly = useReadOnly();
   const saved = useScenarios(caseRow.case_id);
   const limitMax = useMemo(() => ruleLimit(detail.secondary_rule), [detail.secondary_rule]);
   const allPairs = detail.pairs_eligible;
@@ -84,7 +95,7 @@ function Workspace({ caseRow, detail, brand }: { caseRow: CaseRow; detail: CaseD
       {/* ------------------------------------------------------------ configuration */}
       <div className="space-y-4">
         <Panel>
-          <PanelHeader title="Scenario inputs" description="The engine re-plans with these inputs. Mandatory rules (eligibility, caps, ad limits, compliance blocks) always apply." />
+          <PanelHeader title={<Step n={2}>Change the inputs</Step>} description="Try a different budget, a stricter guardrail or fewer placements, then run. Fixed rules (eligible markets, spending caps, ad limits, compliance blocks) always apply." />
           <PanelBody className="space-y-4">
             <Field label="Budget (USD)" htmlFor="budget" error={budgetErr} hint={`Original: ${money(caseRow.budget_usd)}`}>
               <Input id="budget" type="number" inputMode="decimal" min={1} max={1000000} step={10} value={inp.budget}
@@ -123,14 +134,14 @@ function Workspace({ caseRow, detail, brand }: { caseRow: CaseRow; detail: CaseD
         </Panel>
 
         <Panel>
-          <PanelHeader title="Save scenario" description="Stored in the application database with its inputs. The engine recomputes the plan on save." />
+          <PanelHeader title={<Step n={4}>Save it (optional)</Step>} description={readOnly ? "Saving is turned off in this read-only public demo. Simulations still work; nothing is stored." : "Stored with its inputs so you can compare it later. The engine recomputes the plan on save."} />
           <PanelBody className="space-y-2">
             <Field label="Name" htmlFor="scn-name" error={save.isError ? save.error.message : null}>
-              <Input id="scn-name" maxLength={80} placeholder="e.g. Budget +50%, tighter limit" value={name} onChange={(e) => setName(e.target.value)} />
+              <Input id="scn-name" maxLength={80} disabled={readOnly} placeholder="e.g. Budget +50%, tighter limit" value={name} onChange={(e) => setName(e.target.value)} />
             </Field>
-            <Button disabled={!isModified || !name.trim() || save.isPending || !!budgetErr || !!limitErr}
+            <Button disabled={readOnly || !isModified || !name.trim() || save.isPending || !!budgetErr || !!limitErr}
               onClick={() => save.mutate({ ...body(), name: name.trim() }, { onSuccess: () => setName("") })}><Save />Save scenario</Button>
-            {!isModified && <p className="text-xs text-ink-3">Run a simulation with at least one change to save it.</p>}
+            {!isModified && !readOnly && <p className="text-xs text-ink-3">Run a simulation with at least one change to save it.</p>}
             {save.isSuccess && <p role="status" className="text-xs text-positive">Saved “{save.data.name}”.</p>}
           </PanelBody>
         </Panel>
@@ -141,17 +152,20 @@ function Workspace({ caseRow, detail, brand }: { caseRow: CaseRow; detail: CaseD
         {sim.isError && <ErrorState title="The simulation was refused" message={sim.error.message} />}
         {!result ? <Panel><Loading label="Planning with the engine" /></Panel> : scen && sd && bd && (
           <>
+            <h2 className="text-[13px] font-semibold text-ink"><Step n={3}>Compare with the original</Step></h2>
             <MetricStrip metrics={[
-              { label: "Budget", value: money(scen.budget_usd), detail: scen.budget_usd === result.baseline.budget_usd ? "unchanged" : `original ${money(result.baseline.budget_usd)}` },
-              { label: "Recommended", value: money(allocated(scen)), detail: `original ${money(allocated(result.baseline))}`,
-                definition: "Sum of the engine's allocations in this scenario." },
-              { label: "Unallocated", value: money(scen.unallocated_budget_usd), detail: `original ${money(result.baseline.unallocated_budget_usd)}`,
-                definition: "Budget no eligible, guardrail-passing placement could absorb under the caps and limits." },
-              { label: "Utilization", value: pct(scen.budget_usd ? allocated(scen) / scen.budget_usd : null, 0), detail: `original ${pct(result.baseline.budget_usd ? allocated(result.baseline) / result.baseline.budget_usd : null, 0)}` },
-              { label: "Projected outcomes", value: sd.projected_total ? num(sd.projected_total.expected, 1) : "–",
-                detail: sd.projected_total ? `estimate; 95% range ${num(sd.projected_total.pessimistic, 1)}–${num(sd.projected_total.optimistic, 1)}` : "nothing funded",
-                definition: sd.assumption ?? "Projection from observed outcomes per dollar." },
-              { label: "Validation", value: <Status state={result.validation.status} />, detail: result.validation.problems.length ? `${result.validation.problems.length} problems` : "verifier passed" },
+              { label: "Recommended spend", kind: "recommended",
+                value: <>{money(allocated(scen))}<span className="ml-1 text-sm font-normal text-ink-3">of {money(scen.budget_usd)}</span></>,
+                detail: `original ${money(allocated(result.baseline))} of ${money(result.baseline.budget_usd)}`,
+                definition: "The engine's allocations in this scenario. The budget is what you entered; the original is the request as asked." },
+              { label: "Left unassigned", kind: "recommended", value: money(scen.unallocated_budget_usd),
+                detail: `${pct(scen.budget_usd ? allocated(scen) / scen.budget_usd : null, 0)} planned · original ${money(result.baseline.unallocated_budget_usd)}`,
+                definition: "Budget no eligible, guardrail-passing placement could take under the caps and limits (unallocated). It is held back, not lost." },
+              { label: "Expected outcomes", kind: "estimated", value: sd.projected_total ? num(sd.projected_total.expected, 1) : "–",
+                detail: sd.projected_total ? `likely range ${num(sd.projected_total.pessimistic, 1)}–${num(sd.projected_total.optimistic, 1)} (95%)` : "nothing funded",
+                definition: sd.assumption ?? "Projection from observed outcomes per dollar. An estimate, not a promise." },
+              { label: "Automatic checks", kind: "check", value: <Status state={result.validation.status} />,
+                detail: result.validation.problems.length ? `${result.validation.problems.length} problems` : "the verifier passed this plan" },
             ]} />
 
             <Panel>
@@ -285,11 +299,19 @@ export default function BudgetOptimizer() {
   return (
     <>
       <PageHeader title="Budget Optimizer"
-        description="Re-plan a decision request with a different budget, a tighter guardrail or fewer placements. The engine computes every scenario; nothing is booked and the original output is never changed."
-        actions={list.length > 0 && caseId && (
+        description="Ask “what if?”: re-plan one decision request with a different budget, a stricter guardrail or fewer placements. Nothing is booked and the original recommendation never changes."
+        guide={{
+          what: "The original recommendation for one request next to a scenario you set up, placement by placement.",
+          why: "It shows what more or less money would buy, and which rule (budget, market cap, ad limit) stops the plan from going further.",
+          next: "Pick a request, change one input at a time, run it, and compare the two plans.",
+        }} />
+      {list.length > 0 && caseId && (
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          <span className="text-[13px] font-semibold text-ink"><Step n={1}>Choose a decision request</Step></span>
           <Select label="Decision request" value={caseId} onChange={(v) => setSp({ case: v })} className="w-72"
             options={list.map((c) => ({ value: c.case_id, label: `${c.case_id} · ${brand(c.campaign_id)}`, hint: money(c.budget_usd) }))} />
-        )} />
+        </div>
+      )}
       <QueryView query={cases} label="Loading decision requests">{() => !row ? (
         <EmptyState title="Decision request not found" action={<Button asChild><Link to="/budget">Open the first request</Link></Button>}>
           {caseId ? `There is no request ${caseId} in this dataset.` : "The dataset has no decision requests."}

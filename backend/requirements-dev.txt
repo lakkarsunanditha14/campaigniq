@@ -1,0 +1,6 @@
+# Tests: backend (pytest + FastAPI TestClient) and end-to-end (Playwright, Chromium).
+# After installing: python -m playwright install chromium
+-r requirements.txt
+pytest==9.2.0
+httpx==0.27.0
+playwright==1.66.0

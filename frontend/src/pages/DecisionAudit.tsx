@@ -15,8 +15,24 @@ import { api, apiUrl, type CaseRow, type Evidence } from "@/lib/api";
 import { byId, cn, money, num, OBJECTIVE_LABEL, shortDate } from "@/lib/format";
 import { useCampaigns, useCases, useEvidence } from "@/lib/queries";
 
-function Step({ n, title, summary, children, defaultOpen = false, state }:
-  { n: number; title: string; summary: ReactNode; children: ReactNode; defaultOpen?: boolean; state?: "ok" | "warn" | "bad" }) {
+/** The six stages every decision passes through, in order. Each audit step belongs to one. */
+const STAGES = ["Input", "Evidence", "Analysis", "Constraints", "Recommendation", "Verification"] as const;
+type Stage = (typeof STAGES)[number];
+
+function StageStrip() {
+  return (
+    <ol aria-label="Stages of a decision" className="mb-3 flex flex-wrap items-center gap-1 text-xs text-ink-2">
+      {STAGES.map((st) => (
+        <li key={st} className="flex items-center gap-1 after:text-ink-3 after:content-['→'] last:after:content-none">
+          <span className="rounded border border-line bg-surface px-1.5 py-0.5 font-medium text-ink">{st}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Step({ n, stage, title, summary, children, defaultOpen = false, state }:
+  { n: number; stage: Stage; title: string; summary: ReactNode; children: ReactNode; defaultOpen?: boolean; state?: "ok" | "warn" | "bad" }) {
   const [open, setOpen] = useState(defaultOpen);
   const id = `step-${n}`;
   return (
@@ -27,7 +43,8 @@ function Step({ n, title, summary, children, defaultOpen = false, state }:
         <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}
           className="flex w-full cursor-pointer items-start gap-3 px-4 py-2.5 text-left">
           <span className="min-w-0 flex-1">
-            <span className="block text-[13px] font-semibold text-ink">{title}</span>
+            <span className="block text-[13px] font-semibold text-ink">
+              <span className="mr-1.5 text-[11px] font-medium uppercase tracking-wide text-accent">{stage}</span>{title}</span>
             <span className="block text-xs text-ink-2">{summary}</span>
           </span>
           <ChevronDown aria-hidden className={cn("mt-0.5 size-4 shrink-0 text-ink-3 transition-transform", open && "rotate-180")} />
@@ -77,8 +94,10 @@ function Timeline({ ev, brand }: { ev: Evidence; brand: string }) {
   const fundable = ev.evidence.pairs_eligible.filter((p) => p.fundable).length;
 
   return (
+    <>
+    <StageStrip />
     <ol className="relative space-y-3 before:absolute before:bottom-4 before:left-3 before:top-4 before:w-px before:bg-line">
-      <Step n={1} title="Decision request" defaultOpen summary={`${brand} · ${money(ev.budget_usd)} · evidence cutoff ${shortDate(ev.as_of)} · deadline ${shortDate(ev.decision_deadline)}`}>
+      <Step n={1} stage="Input" title="Decision request" defaultOpen summary={`${brand} · ${money(ev.budget_usd)} · evidence cutoff ${shortDate(ev.as_of)} · deadline ${shortDate(ev.decision_deadline)}`}>
         <Quote className="mb-3">{ev.question}</Quote>
         <KV items={[["Primary metric", OBJECTIVE_LABEL[ev.objective] ?? ev.objective], ["Guardrail", <Mono>{ev.secondary_rule}</Mono>],
           ["Success event", ev.success_event], ["Evidence cutoff", `${shortDate(ev.as_of)}: nothing reported after this date is used`]]} />
@@ -86,7 +105,7 @@ function Timeline({ ev, brand }: { ev: Evidence; brand: string }) {
           <p className="mt-2 whitespace-pre-wrap text-ink-2">{ev.evidence.brief}</p></details>}
       </Step>
 
-      <Step n={2} title="Evidence retrieved" summary={`${ev.tool_calls.length} data reads · ${ev.evidence.scopes.length} markets · ${ev.evidence.pairs_eligible.length} ad-market results · ${ev.output.evidence_refs.length} cited sources`}>
+      <Step n={2} stage="Evidence" title="Evidence retrieved" summary={`${ev.tool_calls.length} data reads · ${ev.evidence.scopes.length} markets · ${ev.evidence.pairs_eligible.length} ad-market results · ${ev.output.evidence_refs.length} cited sources`}>
         <div className="space-y-4">
           <Table>
             <thead><tr><Th>Ad · market</Th><Th className="text-right">Spend</Th><Th className="text-right">Outcomes</Th><Th className="text-right">Primary</Th><Th className="text-right">Guardrail</Th><Th>Sources</Th></tr></thead>
@@ -131,7 +150,7 @@ function Timeline({ ev, brand }: { ev: Evidence; brand: string }) {
         </div>
       </Step>
 
-      <Step n={3} title="Statistical findings" summary={tests.length ? `${tests.length} completed A/B comparison${tests.length > 1 ? "s" : ""}: ${tests.map((t) => t.statistics.verdict.toLowerCase()).join(", ")}` : "No completed A/B comparison at the cutoff"}>
+      <Step n={3} stage="Analysis" title="Statistical findings" summary={tests.length ? `${tests.length} completed A/B comparison${tests.length > 1 ? "s" : ""}: ${tests.map((t) => t.statistics.verdict.toLowerCase()).join(", ")}` : "No completed A/B comparison at the cutoff"}>
         {tests.length === 0 ? <p className="text-[13px] text-ink-3">The request had no completed comparison, so the decision rests on per-placement results.</p> : (
           <ul className="space-y-2">{analyzed.map((c) => (
             <li key={c.comparison_id} className="text-[13px]">
@@ -142,7 +161,7 @@ function Timeline({ ev, brand }: { ev: Evidence; brand: string }) {
         )}
       </Step>
 
-      <Step n={4} title="Model review" summary={ev.review_source}
+      <Step n={4} stage="Analysis" title="Model review" summary={ev.review_source}
         state={ev.validation.review_notes.length ? "warn" : "ok"}>
         <SectionLabel>Rationale (as delivered)</SectionLabel>
         <p className="rounded-md bg-surface-2 p-3 text-[13px] leading-relaxed">{ev.output.rationale}</p>
@@ -152,7 +171,7 @@ function Timeline({ ev, brand }: { ev: Evidence; brand: string }) {
         <p className="mt-3 text-xs text-ink-3">The model writes the rationale and compliance claims. It does not compute metrics, statistics or amounts; code does, and checks every number the text contains.</p>
       </Step>
 
-      <Step n={5} title="Compliance verification" summary={blocks.length ? `${blocks.length} claim${blocks.length > 1 ? "s" : ""}: ${accepted} accepted, ${blocks.length - accepted} rejected${ev.overturned_blocks.length ? `, ${ev.overturned_blocks.length} overturned by a reviewer` : ""}` : "No compliance claim in the review"}
+      <Step n={5} stage="Constraints" title="Compliance verification" summary={blocks.length ? `${blocks.length} claim${blocks.length > 1 ? "s" : ""}: ${accepted} accepted, ${blocks.length - accepted} rejected${ev.overturned_blocks.length ? `, ${ev.overturned_blocks.length} overturned by a reviewer` : ""}` : "No compliance claim in the review"}
         state={blocks.some((b) => (b.violation as { state?: string } | undefined)?.state === "UNCERTAIN" && b.accepted) ? "warn" : undefined}>
         {blocks.length + ev.overturned_blocks.length === 0 ? <p className="text-[13px] text-ink-3">Nothing to verify.</p> : (
           <ul className="space-y-1.5 text-[13px]">
@@ -168,7 +187,7 @@ function Timeline({ ev, brand }: { ev: Evidence; brand: string }) {
         )}
       </Step>
 
-      <Step n={6} title="Allocation" defaultOpen state={ev.output.allocations.length ? undefined : "warn"}
+      <Step n={6} stage="Recommendation" title="Allocation" defaultOpen state={ev.output.allocations.length ? undefined : "warn"}
         summary={`${ev.output.allocations.length ? `${ev.output.allocations.length} placement${ev.output.allocations.length > 1 ? "s" : ""} funded` : "Nothing funded"} · ${money(Number(ev.output.unallocated_budget_usd))} unallocated · ${fundable} fundable of ${ev.evidence.pairs_eligible.length}`}>
         <div className="grid gap-4 lg:grid-cols-2">
           <div>
@@ -187,19 +206,20 @@ function Timeline({ ev, brand }: { ev: Evidence; brand: string }) {
         </div>
       </Step>
 
-      <Step n={7} title="Validation" state={ev.validation.status === "passed" ? "ok" : ev.validation.status === "repaired" ? "warn" : "bad"}
+      <Step n={7} stage="Verification" title="Validation" state={ev.validation.status === "passed" ? "ok" : ev.validation.status === "repaired" ? "warn" : "bad"}
         summary={<span className="inline-flex items-center gap-2"><Status state={ev.validation.status} quiet />{ev.validation.problems.length ? `${ev.validation.problems.length} problems` : "Budget, caps, limits, eligibility and every cited number checked"}</span>}>
         {ev.validation.problems.length > 0 && <ul className="mb-2 list-disc pl-4 text-[13px] text-negative">{ev.validation.problems.map((p) => <li key={p}>{p}</li>)}</ul>}
         {ev.assembler_notes.length ? <ul className="list-disc space-y-0.5 pl-4 text-[13px] text-ink-2">{ev.assembler_notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
           : <p className="text-[13px] text-ink-3">No engine notes.</p>}
       </Step>
 
-      <Step n={8} title="Provenance" summary={`Run ${ev.provenance.run_id} · ${ev.provenance.synthetic_demo_data ? "synthetic demo data" : "client dataset"}`}>
+      <Step n={8} stage="Verification" title="Provenance" summary={`Run ${ev.provenance.run_id} · ${ev.provenance.synthetic_demo_data ? "synthetic demo data" : "client dataset"}`}>
         <KV items={[["Run", <Mono>{ev.provenance.run_id}</Mono>], ["Engine fingerprint", <Mono>{ev.provenance.engine_hash.slice(0, 16)}</Mono>],
           ["Dataset fingerprint", <Mono>{ev.provenance.dataset_hash.slice(0, 16)}</Mono>], ["Review source", ev.provenance.review_source],
           ["Reviewer decisions", ev.human_decisions.length ? ev.human_decisions.map((d) => `${d.decision} ${d.block_id}`).join("; ") : "none"]]} />
       </Step>
     </ol>
+    </>
   );
 }
 
@@ -249,7 +269,12 @@ export default function DecisionAudit() {
   return (
     <>
       <div className="print:hidden"><PageHeader title="Decision Audit"
-        description="The record behind each decision: what was asked, the evidence read, the tests and checks applied, and where each input came from. It shows tool records and delivered summaries, not hidden model reasoning." /></div>
+        description="The full trail behind one decision, from the question asked to the final checks."
+        guide={{
+          what: "For each request, in order: Input (what was asked) → Evidence (the records read) → Analysis (tests and figures) → Constraints (rules applied) → Recommendation (the plan) → Verification (checks passed).",
+          why: "Anyone can check a decision without trusting the tool: every figure links to the record it came from. It shows tool records and delivered summaries, not hidden model reasoning.",
+          next: "Pick a request on the left and read the trail top to bottom. Print it or export it as JSON to share.",
+        }} /></div>
       <QueryView query={cases} label="Loading decision requests">{() => (
         <div className="grid gap-4 print:block lg:grid-cols-[280px_minmax(0,1fr)]">
           <div className="print:hidden"><CaseList cases={list} selected={caseId ?? ""} brand={brand} /></div>

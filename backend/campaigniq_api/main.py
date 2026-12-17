@@ -25,8 +25,8 @@ from . import __version__
 from .config import CONFIG
 from .config import PROJECT_ROOT
 from .engine import Engine
-from .history import historical
-from .service import Service
+from .history import historical, historical_unavailable
+from .service import InputError, Service
 from .store import Store
 
 log = logging.getLogger("campaigniq")
@@ -155,8 +155,14 @@ def require_admin(x_admin_token: Annotated[str | None, Header()] = None) -> None
         raise HTTPException(401, "missing or wrong X-Admin-Token")
 
 
+READ_ONLY_MESSAGE = "this is a read-only public demo: saving and review decisions are disabled"
+
+
 def review_permission(request: Request, x_admin_token: Annotated[str | None, Header()] = None) -> str:
-    """With an admin token configured it is required; without one, decisions are accepted only from this machine."""
+    """With an admin token configured it is required; without one, decisions are accepted only from this machine.
+    In a read-only public demo every saving action is refused, whoever asks."""
+    if CONFIG.read_only:
+        raise HTTPException(403, READ_ONLY_MESSAGE)
     if CONFIG.admin_token:
         require_admin(x_admin_token)
         return "admin"
@@ -215,12 +221,13 @@ class ReviewIn(Strict):
 @app.get("/api/health")
 def health():
     live, why = S.engine.live_available()
-    return {"status": "ok", "version": __version__, "mode": CONFIG.mode, "live_review": {"available": live, "reason": why},
+    return {"status": "ok", "version": __version__, "mode": CONFIG.mode, "read_only": CONFIG.read_only,
+            "live_review": {"available": live, "reason": why},
             "synthetic_demo_data": S.engine.is_demo_dataset, "cases": len(S.engine.requests),
             "current_run_id": S.service.current_run_id, "engine_hash": S.engine.engine_hash[:12],
             "dataset_hash": S.engine.dataset_hash[:12], "uptime_s": round(time.time() - S.started, 1),
             "dataset_available": CONFIG.dataset_dir.is_dir(),
-            "history_available": (CONFIG.engine_dir / "evaluation").is_dir()}
+            "history_available": CONFIG.history_dir is not None and (CONFIG.history_dir / "evaluation").is_dir()}
 
 
 @app.get("/api/overview")
@@ -285,6 +292,15 @@ def case(case_id: CASE_ID):
     return c
 
 
+def _safe_failure(job_id: str) -> str:
+    """Log the full failure server-side under a reference id; give the client only that reference.
+
+    Exception text can carry file paths, configuration and provider responses, so it never leaves the server."""
+    ref = "err_" + uuid.uuid4().hex[:10]
+    log.exception("analysis job %s failed (reference %s)", job_id, ref)
+    return f"the analysis could not be completed (reference {ref}); the details are in the server log"
+
+
 def _run_analysis(job_id: str, case_id: str, mode: str) -> None:
     S.store.job_started(job_id)
     try:
@@ -296,9 +312,12 @@ def _run_analysis(job_id: str, case_id: str, mode: str) -> None:
         else:
             result = S.engine.analyze(case_id, overturned=S.service.overturned())
         S.store.job_finished(job_id, result, None)
-    except Exception as exc:  # recorded on the job; never swallowed
-        log.exception("analysis job %s failed", job_id)
-        S.store.job_finished(job_id, None, f"{type(exc).__name__}: {str(exc)[:300]}")
+        if mode == "live":
+            S.store.settle_live_job(job_id, used=True)
+    except Exception:  # recorded on the job with a safe message; the details go to the server log
+        S.store.job_finished(job_id, None, _safe_failure(job_id))
+        if mode == "live":
+            S.store.settle_live_job(job_id, used=False)  # a failed live review gives its slot back
 
 
 @app.post("/api/analysis", status_code=202)
@@ -306,16 +325,28 @@ def start_analysis(body: AnalysisIn, x_admin_token: Annotated[str | None, Header
     if body.case_id not in S.engine.requests:
         raise HTTPException(404, f"no case {body.case_id}")
     if body.mode == "live":
+        if CONFIG.read_only:
+            raise HTTPException(403, "this is a read-only public demo: live model review is disabled")
         live, why = S.engine.live_available()
         if not live:
             raise HTTPException(403, why)
         require_admin(x_admin_token)
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        used = sum(r["calls"] for r in S.store.usage() if r["mode"] == "live")  # all-time; conservative
-        if used >= CONFIG.max_live_cases_per_day:
-            raise HTTPException(429, f"live review limit reached ({CONFIG.max_live_cases_per_day}) as of {today}")
-    jid = S.store.add_job("analysis", body.model_dump())
-    S.pool.submit(_run_analysis, jid, body.case_id, body.mode)
+        # One atomic step: count today's queued, running and finished live reviews, then create the job and its
+        # reservation. Concurrent requests cannot all pass the check (SEC-01).
+        jid, _ = S.store.reserve_live_job(body.model_dump(), CONFIG.max_live_cases_per_day, today)
+        if jid is None:
+            raise HTTPException(429, f"live review limit reached ({CONFIG.max_live_cases_per_day} per UTC day); "
+                                     "try again tomorrow")
+    else:
+        jid = S.store.add_job("analysis", body.model_dump())
+    try:
+        S.pool.submit(_run_analysis, jid, body.case_id, body.mode)
+    except RuntimeError:  # the pool is shutting down: the job never runs, so it must not hold a slot
+        S.store.job_finished(jid, None, "the server is shutting down; the job was not started")
+        if body.mode == "live":
+            S.store.settle_live_job(jid, used=False)
+        raise HTTPException(503, "the server is shutting down; try again shortly") from None
     return {"job_id": jid, "status": "queued", "poll": f"/api/analysis/{jid}"}
 
 
@@ -334,7 +365,7 @@ def simulate(body: SimulateIn):
     try:
         return S.service.simulate(body.case_id, body.budget_usd, body.secondary_limit_pct,
                                   [tuple(p) for p in body.exclude_pairs])
-    except ValueError as exc:
+    except InputError as exc:  # only messages the service wrote for the user; anything else is a logged 500
         raise HTTPException(422, str(exc)) from exc
 
 
@@ -352,7 +383,7 @@ def save_scenario(body: ScenarioIn, who: Annotated[str, Depends(review_permissio
     try:
         return S.service.save_scenario(body.case_id, body.name, body.budget_usd, body.secondary_limit_pct,
                                        [tuple(p) for p in body.exclude_pairs], who)
-    except ValueError as exc:
+    except InputError as exc:
         raise HTTPException(422, str(exc)) from exc
 
 
@@ -399,7 +430,7 @@ def review(block_id: BLOCK_ID, body: ReviewIn, who: Annotated[str, Depends(revie
         return S.service.decide(block_id, body.decision, body.note, who)
     except KeyError as exc:
         raise HTTPException(404, f"no compliance block {block_id}") from exc
-    except ValueError as exc:
+    except InputError as exc:
         raise HTTPException(409, str(exc)) from exc
 
 
@@ -442,7 +473,7 @@ def usage():
     return {"mode": CONFIG.mode, "by_model": rows, "model_calls": sum(r["calls"] for r in rows),
             "note": "Demo mode makes no model calls; every figure comes from the engine's code."
             if CONFIG.mode == "demo" else "Live review calls made through this server.",
-            "historical": historical(CONFIG.engine_dir, PROJECT_ROOT)}
+            "historical": historical(CONFIG.history_dir, PROJECT_ROOT) if CONFIG.history_dir else historical_unavailable()}
 
 
 @app.get("/api/reports/{run_id}")

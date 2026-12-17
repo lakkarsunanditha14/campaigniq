@@ -150,14 +150,33 @@ def test_experiments_include_engine_thresholds_and_proposals(client):
 # ---------------------------------------------------------------- history
 def test_historical_metrics_are_read_from_files_and_labelled(client):
     h = client.get("/api/usage").json()["historical"]
-    assert "not the official" in h["evaluator"]["note"]
     if h["sources"]:
+        assert "not the official" in h["evaluator"]["note"]
         ledger = [s for s in h["sources"] if s["name"] == "usage_ledger"]
         if ledger and h["usage"]:
             from campaigniq_api.config import CONFIG
-            entries = json.loads((CONFIG.engine_dir / "evaluation" / "usage_ledger.json").read_text(encoding="utf-8"))
+            entries = json.loads((CONFIG.history_dir / "evaluation" / "usage_ledger.json").read_text(encoding="utf-8"))
             assert sum(u["calls"] for u in h["usage"]) == len(entries["calls"])
     assert client.get("/api/usage").json()["model_calls"] == 0  # this server made none
+
+
+def test_history_is_reported_unavailable_when_not_configured(client, monkeypatch):
+    from campaigniq_api import main
+    from campaigniq_api.config import CONFIG
+    import dataclasses
+    monkeypatch.setattr(main, "CONFIG", dataclasses.replace(CONFIG, history_dir=None))
+    assert client.get("/api/health").json()["history_available"] is False
+    h = client.get("/api/usage").json()["historical"]
+    assert h["sources"] == [] and "not included" in h["scope"]
+
+
+def test_the_vendored_engine_matches_its_manifest():
+    import subprocess
+    import sys
+    from campaigniq_api.config import PROJECT_ROOT
+    r = subprocess.run([sys.executable, str(PROJECT_ROOT / "scripts" / "sync_engine.py"), "--check"],
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
 
 
 def test_history_handles_a_missing_engine_folder(tmp_path):

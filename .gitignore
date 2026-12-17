@@ -30,3 +30,6 @@ competition_data/
 # private application databases outside var/
 campaigniq.db
 *.db-journal
+# engine runtime output (live mode writes these next to the engine)
+engine/cache/
+engine/traces/

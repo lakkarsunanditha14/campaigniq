@@ -33,10 +33,10 @@ def test_every_page_renders_without_errors(page, path, heading):
 def test_overview_metrics_equal_the_api(page, api):
     o = api("/api/overview")
     page.goto("/")
-    strip = page.get_by_text("Recommended spend", exact=True).locator("xpath=ancestor::div[2]")
+    strip = page.locator("dl").filter(has=page.get_by_text("Recommended budget", exact=True)).first
     expect(strip).to_contain_text(money(o["latest_requests"]["allocated_usd"]))
     page.get_by_role("radio", name="All requests").click()
-    table = panel(page, "Recommended and unallocated budget by campaign").get_by_role("table")
+    table = panel(page, "Recommended and unassigned budget by campaign").get_by_role("table")
     for c in api("/api/campaigns")["items"]:
         expect(table).to_contain_text(c["brand"])
 

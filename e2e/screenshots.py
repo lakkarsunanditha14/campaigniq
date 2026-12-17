@@ -10,20 +10,19 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from conftest import ROOT, server  # noqa: E402  (reuse the test server fixture as a context manager)
+from conftest import ROOT, ro_server, server  # noqa: E402  (reuse the test server fixtures as generators)
 from playwright.sync_api import Page, sync_playwright  # noqa: E402
 
 OUT = ROOT / "docs" / "screenshots"
-VIEWPORTS = [(1920, 1080), (1440, 900), (1280, 800), (768, 1024), (390, 844)]
 PAGES = [  # (name, path)
     ("overview", "/"), ("campaigns", "/campaigns"), ("campaign-workspace", "/campaigns/campaign_03"),
     ("budget-optimizer", "/budget?case=case_02"), ("experiments", "/experiments"), ("compliance", "/compliance"),
     ("decision-audit", "/audit/case_19"), ("system-analytics", "/system"),
 ]
-# Every page at the main desktop size; the overview and the optimizer at every size; a dark set at 1440.
-PLAN = ([(n, p, (1440, 900), "light") for n, p in PAGES]
-        + [(n, p, vp, "light") for n, p in PAGES if n in ("overview", "budget-optimizer") for vp in VIEWPORTS if vp != (1440, 900)]
-        + [(n, p, (1440, 900), "dark") for n, p in PAGES if n in ("overview", "experiments", "compliance", "decision-audit")]
+# The shots the README uses: four pages in light, two in dark, the overview on a phone, and feature close-ups.
+PLAN = ([(n, p, (1440, 900), "light") for n, p in PAGES if n in ("overview", "budget-optimizer", "experiments")]
+        + [(n, p, (1440, 900), "dark") for n, p in PAGES if n in ("compliance", "decision-audit")]
+        + [("overview", "/", (390, 844), "light")]
         # feature close-ups: the command palette, the sample planner, and the decision report as printed (A4 width)
         + [("command-palette", "/audit/case_19", (1440, 900), "light"),
            ("experiment-planner", "/experiments?focus=ab-test_02", (1440, 900), "light"),
@@ -75,6 +74,28 @@ def main() -> None:
                 written.append(target)
                 print(target.relative_to(ROOT))
                 ctx.close()
+            browser.close()
+    finally:
+        next(gen, None)
+    # The public-demo configuration (read-only), as a visitor to a public deployment sees the optimizer.
+    gen = ro_server.__wrapped__()
+    base = next(gen)
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            ctx = browser.new_context(base_url=base, viewport={"width": 1440, "height": 900}, reduced_motion="reduce",
+                                      device_scale_factor=1)
+            ctx.add_init_script("localStorage.setItem('campaigniq-theme', 'light')")
+            page = ctx.new_page()
+            page.goto("/budget?case=case_02")
+            page.get_by_text("Saving is turned off in this read-only public demo").wait_for()
+            page.wait_for_load_state("networkidle")
+            page.evaluate("window.scrollTo(0, 260)")
+            page.wait_for_timeout(600)
+            target = OUT / "budget-optimizer-read-only-1440x900-light.png"
+            page.screenshot(path=str(target))
+            written.append(target)
+            print(target.relative_to(ROOT))
             browser.close()
     finally:
         next(gen, None)

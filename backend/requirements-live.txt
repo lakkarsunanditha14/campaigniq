@@ -1,0 +1,4 @@
+# Live model review only (CAMPAIGNIQ_MODE=live). Not needed for the demo or a public deployment.
+-r requirements.txt
+google-genai==3.9.0
+anthropic==2.20.0

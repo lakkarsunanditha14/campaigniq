@@ -1,11 +1,11 @@
 # Architecture
 
-CampaignIQ is a workspace around an existing decision engine (`campaign_agent`, in the separate
-`hackerrank-orchestrate-december26/code` folder). It adds an API, storage, background jobs, a human review queue
+CampaignIQ is a workspace around an existing decision engine (`campaign_agent`, pinned in `engine/` from its own
+repository by `scripts/sync_engine.py`, with a checksum manifest). It adds an API, storage, background jobs, a human review queue
 and a web interface. **It has no decision logic of its own.**
 
 ```
- Browser (React)  ──/api──▶  FastAPI (backend/campaigniq_api)  ──imports──▶  campaign_agent (engine, unchanged)
+ Browser (React)  ──/api──▶  FastAPI (backend/campaigniq_api)  ──imports──▶  campaign_agent (engine/, pinned)
    displays only              main.py     routes, validation, security          build_pack → assemble → check_row
                               service.py  read models, re-plans, scenarios        validate_review, uncertainty.report
                               engine.py   one adapter around the engine
