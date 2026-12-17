@@ -31,26 +31,26 @@ a plan that can be checked, not just trusted:
 
 ```mermaid
 flowchart LR
-    U([User]) --> W
+    U(["User"]) --> W
 
-    subgraph Web["Web interface · React + TypeScript"]
-        W[7 pages<br/>guides · charts · audit]
+    subgraph WEB["Web interface: React and TypeScript"]
+        W["7 pages with guides, charts and audit trail"]
     end
 
-    subgraph API["API · FastAPI"]
-        R[REST endpoints] --> J[Background jobs]
-        R --> RO{{Read-only guard<br/>quota · rate limit}}
+    subgraph API["API: FastAPI"]
+        R["REST endpoints"] --> J["Background jobs"]
+        R --> G["Read-only guard, quota, rate limit"]
     end
 
-    subgraph Engine["Decision engine · campaign_agent"]
-        E1[Evidence] --> E2[Statistics] --> E3[Allocation] --> E4[Compliance checks] --> E5[Validation]
+    subgraph ENG["Decision engine: campaign_agent"]
+        E1["Evidence"] --> E2["Statistics"] --> E3["Allocation"] --> E4["Compliance checks"] --> E5["Validation"]
     end
 
-    W -- JSON --> R
+    W -->|JSON| R
     J --> E1
-    R --> DB[(SQLite<br/>runs · reviews · jobs)]
-    E1 --> D[(Dataset<br/>synthetic demo)]
-    E4 -. optional, live mode only .-> M[[Gemini model review]]
+    R --> DB[("SQLite: runs, reviews, jobs")]
+    E1 --> DS[("Synthetic demo dataset")]
+    E4 -.->|live mode only| M["Gemini model review"]
 ```
 
 The API has **no decision logic of its own**: every figure comes from the engine, and a test checks that each API
@@ -60,20 +60,20 @@ result equals a direct engine call.
 
 ```mermaid
 flowchart TD
-    A[Decision request<br/>budget · goal · guardrail] --> B[Read evidence up to the cutoff date]
-    B --> C{A/B test settled?}
-    C -- yes --> D[Exact test · 95% intervals]
-    C -- no --> E[Pending: no claim made]
-    D --> F[Allocate budget<br/>caps · ad limits · bookings]
+    A["Decision request: budget, goal, guardrail"] --> B["Read evidence up to the cutoff date"]
+    B --> C{"A/B test settled?"}
+    C -->|yes| D["Exact test and 95 percent intervals"]
+    C -->|no| E["Pending: no claim made"]
+    D --> F["Allocate budget within caps, ad limits and bookings"]
     E --> F
-    F --> G{Compliance claim?}
-    G -- supported by records --> H[Exclude the ad · re-plan]
-    G -- contradicted --> I[Ignore the claim]
-    G -- uncertain --> J[Hold the money for a person]
-    H --> K[Verifier: budget identity, limits, every cited number]
+    F --> Q{"Compliance claim?"}
+    Q -->|supported by records| H["Exclude the ad and re-plan"]
+    Q -->|contradicted| I["Ignore the claim"]
+    Q -->|uncertain| J["Hold the money for a person"]
+    H --> K["Verifier: budget identity, limits, every cited number"]
     I --> K
     J --> K
-    K --> L([Recommendation + audit trail])
+    K --> L(["Recommendation and audit trail"])
 ```
 
 ## Pages
