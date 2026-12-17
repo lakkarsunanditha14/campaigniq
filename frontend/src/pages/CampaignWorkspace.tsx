@@ -116,7 +116,7 @@ function Workspace({ c }: { c: CampaignDetail }) {
               <thead><tr><Th>Request</Th><Th>Cutoff</Th><Th className="text-right">Available</Th><Th className="text-right">Recommended</Th><Th className="text-right">Unallocated</Th><Th>Status</Th></tr></thead>
               <tbody>{cases.map((r) => (
                 <tr key={r.case_id} onClick={() => setSel(r.case_id)} aria-selected={sel === r.case_id}
-                  className={cn("cursor-pointer", sel === r.case_id ? "bg-accent-soft" : "hover:bg-surface-2/60")}>
+                  className={cn("cursor-pointer", sel === r.case_id && "bg-accent-soft")}>
                   <Td><button type="button" className="cursor-pointer font-mono text-xs text-accent" onClick={() => setSel(r.case_id)}>{r.case_id}</button></Td>
                   <Td className="text-ink-2">{shortDate(r.as_of)}</Td>
                   <Td className="text-right tabular">{money(r.budget_usd)}</Td><Td className="text-right tabular">{money(r.allocated_usd)}</Td>

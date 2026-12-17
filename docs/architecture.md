@@ -24,6 +24,7 @@ and a web interface. **It has no decision logic of its own.**
 | Compliance checks (quote status, violation state) and repair or quarantine | engine (`validate_review`, `assemble`) |
 | Output validation | engine (`check_row`) |
 | Projected outcomes | engine (`uncertainty.report`) |
+| Sample planner (outcomes per arm for a chosen effect) | the engine's sample-size formula from `stats.rate_comparison`, with the effect as a parameter (`Engine.outcomes_per_arm`); a test requires it to equal the engine's own 20% figure. The extra spend multiplies by each arm's observed cost per outcome and is labelled an estimate. |
 | Totals on the overview (sums of the rows above) | backend `service.summarize` (addition only). The headline uses the latest request per campaign, because a campaign's requests overlap in time and their budgets are not additive spend. |
 | Per-placement detail in a scenario (binding constraint, step) | parsed from the engine's own allocation trace, not recomputed |
 | Historical usage, cost and evaluation figures | read from the engine's `evaluation/` files by `history.py`; never measured by this server |
@@ -81,6 +82,15 @@ Pages (React Router, one lazy chunk each): Overview, Campaigns (with a workspace
 Experiments, Compliance, Decision Audit and System Analytics. Server state goes through TanStack Query, with a
 30-second freshness window, no retry on 4xx, and invalidation after a review or a saved scenario. Filters and the
 selected request are kept in the URL, so a view can be bookmarked or shared.
+
+Keyboard and print:
+- **Command palette** (`SearchDialog.tsx`): pages, actions and context actions (on an audit page: print, optimize,
+  export) mixed with live search results in one keyboard-driven list.
+- **Shortcuts** (`lib/shortcuts.ts`): one table drives the handler, the palette hints and the `?` sheet, and a unit
+  test keeps it in step with the sidebar. Single-key shortcuts are ignored while a field has focus or a dialog is open.
+- **Density**: a `data-density` attribute on `<html>` sets the row padding through CSS variables; tables use them.
+- **Printing** (`PrintReport.tsx`): a print-only layout on the Decision Audit page, from the same evidence record.
+  Print CSS hides the app shell, forces the light palette and sets A4 margins.
 
 Design system: an Inter variable font with tabular numerals, a 4/8 px spacing scale, 6–8 px radii, hairline
 borders instead of shadows, navy #0F172A with a single indigo accent #4F46E5, and reserved status colours

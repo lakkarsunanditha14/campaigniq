@@ -1,5 +1,5 @@
-import { CheckCircle2, CircleMinus, XCircle } from "lucide-react";
-import { useMemo } from "react";
+import { AlertTriangle, CheckCircle2, CircleMinus, XCircle } from "lucide-react";
+import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { IntervalPlot } from "@/charts/charts";
 import { EmptyState, QueryView } from "@/components/feedback";
@@ -10,7 +10,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { Table, Td, Th } from "@/components/ui/table";
 import { Definition } from "@/components/ui/tooltip";
-import type { Experiment, ProposedTest } from "@/lib/api";
+import type { Experiment, ProposedTest, SamplePlan } from "@/lib/api";
 import { cn, money, num, pvalue, shortDate } from "@/lib/format";
 import { useCampaigns, useExperiments } from "@/lib/queries";
 
@@ -46,6 +46,59 @@ function Readings({ e }: { e: Experiment }) {
         );
       })}
     </ol>
+  );
+}
+
+/** How many more settled outcomes the engine's test would need, per arm, for a chosen effect size. */
+function Planner({ e, plan }: { e: Experiment; plan: SamplePlan | null }) {
+  const verdict = e.statistics.verdict;
+  const rows = plan?.rows ?? [];
+  const initial = rows.find((r) => r.kind === "observed" && verdict === "INCONCLUSIVE") ?? rows.find((r) => r.label === "20% change") ?? rows[0];
+  const [pick, setPick] = useState(initial?.label ?? "");
+  if (verdict === "CONFOUNDED") return (
+    <p className="flex gap-2 rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-[13px] text-ink">
+      <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+      More data would not settle this comparison: the arms are not comparable, so a larger sample only measures the confound more precisely. A new, cleanly randomized test is needed.
+    </p>);
+  if (!plan || !rows.length) return <p className="text-[13px] text-ink-3">No plan: outcome counts were not settled at the cutoff, so there is no observed rate to plan from.</p>;
+  const row = rows.find((r) => r.label === pick) ?? rows[0];
+  const isObserved = row.kind === "observed";
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented label="Effect to detect" value={row.label} onChange={setPick}
+          options={rows.map((r) => ({ value: r.label, label: r.kind === "observed" ? `Observed ×${r.ratio}` : r.label.replace(" change", "") }))} />
+        <span className="text-xs text-ink-3">at α = {plan.alpha}, power {Math.round(plan.power * 100)}%</span>
+      </div>
+      <p className="text-[13px] text-ink">
+        {isObserved ? <>If the observed ratio of <span className="tabular">{row.ratio}</span> is real, </> : <>To detect a {row.label.replace(" change", "")} change in outcomes per dollar, </>}
+        each arm needs <span className="font-medium tabular">{num(row.outcomes_per_arm)}</span> settled outcomes.{" "}
+        {row.enough_now ? <span className="text-positive">Both arms already have enough.</span>
+          : <>That is <span className="font-medium tabular">{num(row.extra_outcomes)}</span> more in total{row.extra_spend_usd != null && <>, about <span className="font-medium tabular">{money(Math.round(row.extra_spend_usd))}</span> of further test spend</>}.</>}
+      </p>
+      <ul className="space-y-2">
+        {row.arms.map((a) => {
+          const pct = Math.min(100, (a.have / row.outcomes_per_arm) * 100);
+          return (
+            <li key={a.arm_id} className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-3 text-xs">
+              <span className="font-mono text-ink-2">{a.arm_id}</span>
+              <span className="h-2 overflow-hidden rounded-[2px] bg-surface-3" role="img"
+                aria-label={`${a.arm_id}: ${a.have} of ${row.outcomes_per_arm} outcomes`}>
+                <span className={cn("block h-full rounded-[2px]", a.extra === 0 ? "bg-positive" : "bg-accent")} style={{ width: `${Math.max(pct, 1)}%` }} />
+              </span>
+              <span className="tabular text-right text-ink-2">
+                <span className="text-ink">{num(a.have)}</span> / {num(row.outcomes_per_arm)}
+                {a.extra > 0 && <span className="ml-2 text-ink-3">+{num(a.extra)}{a.extra_spend_usd != null && ` · ~${money(Math.round(a.extra_spend_usd))}`}</span>}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="text-xs text-ink-3">
+        Sample sizes use the engine's own formula (the same one behind "Outcomes per arm for a 20% effect"). Spend is an estimate that assumes
+        each arm keeps its observed cost per outcome; it is a planning figure, not a budget recommendation.
+      </p>
+    </div>
   );
 }
 
@@ -105,6 +158,11 @@ function Detail({ e, brand }: { e: Experiment; brand: string }) {
             <SectionLabel>How to read this result</SectionLabel>
             <Readings e={e} />
           </div>
+        </div>
+
+        <div>
+          <SectionLabel>Sample planner · how much more data would settle it</SectionLabel>
+          <Planner e={e} plan={e.plan} />
         </div>
 
         {secRows.length > 0 && (
@@ -186,7 +244,7 @@ export default function Experiments() {
               <Table>
                 <thead><tr><Th>Comparison</Th><Th>Verdict</Th><Th className="text-right">Ratio</Th><Th className="text-right">p</Th></tr></thead>
                 <tbody>{items.map((e) => (
-                  <tr key={e.comparison_id} className="hover:bg-surface-2/60">
+                  <tr key={e.comparison_id}>
                     <Td><a href={`#${e.comparison_id}`} className="font-mono text-xs text-accent hover:underline">{e.comparison_id}</a><div className="text-xs text-ink-3">{brand(e.campaign_id)}</div></Td>
                     <Td><Status state={e.statistics.verdict} /></Td>
                     <Td className="text-right tabular">{e.statistics.primary?.rate_ratio ?? "–"}</Td>

@@ -159,8 +159,45 @@ class Service:
                 out.append({"comparison_id": t["comparison_id"], "case_id": r["case_id"],
                             "campaign_id": r["campaign_id"], "objective": r["objective"],
                             "secondary_rule": r["secondary_rule"], "reported_on": t.get("reported_on"),
-                            "held_fixed_note": t.get("held_fixed_note"), "arms": t["arms"], "statistics": st})
+                            "held_fixed_note": t.get("held_fixed_note"), "arms": t["arms"], "statistics": st,
+                            "plan": self.sample_plan(t["arms"], st)})
         return out
+
+    PLAN_TARGETS = (0.10, 0.20, 0.30, 0.50)
+
+    def sample_plan(self, arms: list[dict], st: dict) -> dict | None:
+        """How many more settled outcomes, and roughly how much more spend, a test needs to detect a given effect.
+
+        Sample sizes come from the engine's formula (Engine.outcomes_per_arm). The extra spend assumes each arm keeps
+        its observed cost per outcome, so it is an estimate, labelled as such on the page.
+        """
+        if len(arms) != 2 or any(not isinstance(a.get("outcomes"), (int, float)) or not a.get("spend_usd") for a in arms):
+            return None
+        ratio = (st.get("primary") or {}).get("rate_ratio")
+
+        def row(label: str, r: float, kind: str) -> dict | None:
+            need = self.engine.outcomes_per_arm(r)
+            if need is None:
+                return None
+            per_arm = []
+            for a in arms:
+                have = int(a["outcomes"])
+                extra = max(0, need - have)
+                cpo = a["spend_usd"] / have if have else None
+                per_arm.append({"arm_id": a["arm_id"], "have": have, "extra": extra,
+                                "cost_per_outcome": round(cpo, 2) if cpo else None,
+                                "extra_spend_usd": round(extra * cpo, 2) if cpo is not None else None})
+            spend = [x["extra_spend_usd"] for x in per_arm]
+            return {"label": label, "kind": kind, "ratio": round(r, 3), "outcomes_per_arm": need, "arms": per_arm,
+                    "extra_outcomes": sum(x["extra"] for x in per_arm),
+                    "extra_spend_usd": round(sum(spend), 2) if all(v is not None for v in spend) else None,
+                    "enough_now": all(x["extra"] == 0 for x in per_arm)}
+
+        rows = [row(f"{round(c * 100)}% change", 1 + c, "target") for c in self.PLAN_TARGETS]
+        if isinstance(ratio, (int, float)) and ratio > 0 and ratio != 1:
+            rows.insert(0, row(f"Observed ({ratio})", float(ratio), "observed"))
+        return {"alpha": self.engine.thresholds["alpha"], "power": self.engine.thresholds["power"],
+                "rows": [r for r in rows if r]}
 
     def proposed_tests(self) -> list[dict]:
         """Follow-up tests the decisions propose, with the engine's cost and deadline checks."""

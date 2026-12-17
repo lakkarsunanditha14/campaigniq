@@ -13,9 +13,9 @@ TanStack Query, Tailwind CSS, Recharts, Pytest, Vitest, Playwright
   history.
 - Made decisions traceable: an eight-step audit timeline, one-click reproduction of the engine run, and sanitized
   JSON reports keyed by dataset, engine and review fingerprints.
-- Wrote 89 automated tests (47 API, 17 unit, 25 browser). They found and fixed defects in caching headers, input
+- Wrote 98 automated tests (48 API, 20 unit, 30 browser). They found and fixed defects in caching headers, input
   validation and responsive layout. Captured real screenshots at five viewport sizes.
 
 Short version (one line): *Full-stack FastAPI + React dashboard that makes an AI-assisted budget engine
 auditable: tighten-only scenario planning, verified compliance claims with human review, and reproducible
-decision records; 89 automated tests.*
+decision records; 98 automated tests.*

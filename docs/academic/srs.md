@@ -60,6 +60,10 @@ holds runs, jobs, reviews, usage and scenarios.
 | F12 | Report live server health, runs and model calls, apart from historical competition figures. | System Analytics, `/api/health`, `/api/runs`, `/api/usage` |
 | F13 | Search across campaigns, requests, experiments and claims. | Search dialog, `GET /api/search` |
 | F14 | Provide light and dark themes and a collapsible sidebar, both remembered. | `AppShell` |
+| F15 | Offer a command palette and keyboard shortcuts for every page and the common actions, silent while typing. | `SearchDialog`, `lib/shortcuts.ts` |
+| F16 | Estimate the settled outcomes, and the spend, a test needs to detect a chosen effect, using the engine's formula; say so when more data cannot help (confounded). | Experiments (sample planner), `Engine.outcomes_per_arm` |
+| F17 | Print a decision as a self-contained report from the same record, in light colours, on A4. | Decision Audit, `PrintReport` |
+| F18 | Let the user choose compact or comfortable table rows, remembered. | `AppShell`, `index.css` |
 
 ## 4. Non-functional requirements
 

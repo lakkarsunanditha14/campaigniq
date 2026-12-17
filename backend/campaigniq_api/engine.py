@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import hashlib
+import math
 import json
 import os
 import sys
@@ -75,7 +76,8 @@ class Engine:
         self._A, self._E, self._M, self._U, self._V = _assemble, _evidence, _metrics, _uncertainty, _validation
         # The statistical thresholds as the engine defines them, so no page restates them by hand.
         self.thresholds = {"alpha": _stats.ALPHA, "min_outcomes_per_arm": _stats.MIN_OUTCOMES,
-                           "min_secondary_denominator": _stats.MIN_SECONDARY_DEN}
+                           "min_secondary_denominator": _stats.MIN_SECONDARY_DEN, "power": _stats.POWER}
+        self._stats = _stats
         self.columns = list(_assemble.COLUMNS)
         self.store = _data.DataStore(cfg.dataset_dir)
         self.requests = {r["case_id"]: r for r in self.store.load_requests()}
@@ -116,6 +118,17 @@ class Engine:
         return None if row is None else self._M.Request.from_row(row)
 
     # ---------------------------------------------------------------- analysis
+    def outcomes_per_arm(self, ratio: float) -> int | None:
+        """Settled outcomes each arm needs so the engine's test detects this rate ratio at the engine's alpha and power.
+
+        This is the engine's own sample-size formula (``stats.rate_comparison``, field ``outcomes_per_arm_for_20pct``)
+        with the ratio as a parameter; a test checks that both agree at 1.2.
+        """
+        if not ratio or ratio <= 0 or ratio == 1 or math.isinf(ratio):
+            return None
+        z = self._stats._Z_A + self._stats._Z_B
+        return math.ceil(z ** 2 * (1 + 1 / ratio) / math.log(ratio) ** 2)
+
     def analyze(self, case_id: str, *, budget_usd: float | None = None, secondary_limit_pct: float | None = None,
                 exclude: set[tuple[str, str]] | None = None, overturned: set[str] | None = None,
                 review: dict | None = None, review_source: str | None = None) -> dict[str, Any]:

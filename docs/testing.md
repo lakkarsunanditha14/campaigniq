@@ -4,9 +4,9 @@ All tests run in demo mode and make no model calls.
 
 | Suite | Command | What it covers |
 |---|---|---|
-| API (47 tests) | `cd backend && python -m pytest -q tests` | See the API list below |
-| Frontend units (17 tests) | `cd frontend && npm test` | Formatting and CSV safety, scenario input rules, status labels, pagination, the segmented control |
-| Browser (25 tests) | `python -m pytest e2e -q` (after `npm run build`) | See the browser list below |
+| API (48 tests) | `cd backend && python -m pytest -q tests` | See the API list below |
+| Frontend units (20 tests) | `cd frontend && npm test` | Formatting and CSV safety, scenario input rules, status labels, pagination, the segmented control, the keyboard shortcut table |
+| Browser (30 tests) | `python -m pytest e2e -q` (after `npm run build`) | See the browser list below |
 | All of the above, recorded | `python scripts/record_test_results.py` | Writes real counts to `docs/test-results.json` |
 | Demo data | `python demo_data/generate.py --check` | Regenerates from the seed and compares content hashes |
 | Web types and build | `cd frontend && npm run typecheck && npm run build` | Strict TypeScript, production build |
@@ -29,6 +29,7 @@ The API suite covers:
   - saved scenarios recomputed by the server;
   - bounded search;
   - engine thresholds;
+  - the sample planner, which must equal the engine's own 20% figure for every analyzed comparison;
   - historical figures read from the files, and handling of missing files;
   - the sanitized case report;
   - media off by default, and paths that cannot be controlled by the client.
@@ -46,7 +47,12 @@ The browser suite runs the real API serving the production build in Chromium. It
 - no horizontal overflow at 390 px and 768 px;
 - the content security policy;
 - saving a scenario;
-- the full review flow in the dialog.
+- the full review flow in the dialog;
+- command palette actions, G-letter page shortcuts, the `?` sheet, and shortcuts staying quiet while typing;
+- Shift+Enter opening a request in the Budget Optimizer;
+- the row-density setting (rows get shorter and the choice persists);
+- the sample planner's figure against the API, and its warning on a confounded test;
+- the print layout: only the report is shown, with the API's allocations and unallocated amount.
 
 ## Screenshots
 
@@ -54,7 +60,8 @@ The browser suite runs the real API serving the production build in Chromium. It
 to `docs/screenshots/`:
 - every page at 1440×900;
 - the Overview and the Budget Optimizer also at 1920×1080, 1280×800, 768×1024 and 390×844;
-- four pages in the dark theme.
+- four pages in the dark theme;
+- close-ups of the command palette and the sample planner, and the decision report in print layout at A4 width.
 
 They show synthetic demo data, which the app's header says.
 
@@ -65,3 +72,4 @@ They show synthetic demo data, which the app's header says.
 - The CI workflow: never run on GitHub.
 - Browsers other than Chromium (Firefox and WebKit were not installed), and screen-reader testing.
 - Media previews with real files: the demo dataset has no media, so only the refusal and path rules are tested.
+- Printing on a physical printer: the print layout is tested with Chromium's print emulation and a PDF render, not on paper.

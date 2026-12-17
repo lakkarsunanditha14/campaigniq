@@ -38,7 +38,13 @@
   --axis: #cbd5e1;
   --focus: #4f46e5;
   --shadow-pop: 0 8px 24px -6px rgb(15 23 42 / 0.18), 0 2px 6px -2px rgb(15 23 42 / 0.08);
+  --th: #f6f8fb; /* table header: surface-2 at 60% over white, opaque so a sticky header hides the rows under it */
+  --row-hover: #f8fafc;
+  --td-py: 8px;
+  --th-h: 32px;
 }
+/* Density: Compact fits about a third more rows on screen. */
+:root[data-density="compact"] { --td-py: 4px; --th-h: 28px; }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -69,10 +75,13 @@
   --axis: #334155;
   --focus: #a5b4fc;
   --shadow-pop: 0 8px 24px -6px rgb(0 0 0 / 0.6);
+  --th: #131c30;
+  --row-hover: #121b2e;
 }
 
 @theme inline {
   --color-navy: var(--navy);
+  --color-th: var(--th);
   --color-page: var(--page);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
@@ -114,11 +123,17 @@ body {
   font-feature-settings: "cv11", "ss01";
   -webkit-font-smoothing: antialiased;
 }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
+/* In the base layer so a component can opt out with a utility (the palette input shows its caret instead). */
+@layer base { :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; } }
 .tabular { font-variant-numeric: tabular-nums; }
 ::selection { background: var(--accent-soft); }
 /* Grid items may shrink below their content's width, so a wide table scrolls inside its panel, not the page. */
 :where(.grid) > * { min-width: 0; }
+
+/* Data tables: one hover tint everywhere, so rows read as rows. */
+.data-table tbody tr { transition: background-color 80ms; }
+.data-table tbody tr:not([aria-selected="true"]):hover { background: var(--row-hover); }
+.data-table tbody tr:last-child > td { border-bottom-color: transparent; }
 
 /* Recharts chrome: hairline grid, recessive axes, secondary ink for ticks. */
 .recharts-cartesian-grid line { stroke: var(--grid); }
@@ -128,4 +143,18 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+/* Paper: always the light palette, no page background, A4 margins. Only the print report is shown on the audit page. */
+@page { size: A4; margin: 14mm 14mm 16mm; }
+@media print {
+  :root, :root[data-theme="dark"] {
+    color-scheme: light;
+    --page: #ffffff; --surface: #ffffff; --surface-2: #f1f5f9; --surface-3: #e2e8f0;
+    --ink: #0f172a; --ink-2: #475569; --ink-3: #64748b; --line: #e2e8f0; --line-strong: #cbd5e1;
+    --accent: #4f46e5; --positive: #15803d; --warning: #b45309; --negative: #b91c1c; --navy: #0f172a;
+  }
+  body { background: #fff; font-size: 11px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .print-report h2 { break-after: avoid; }
+  .print-report tr, .print-report li { break-inside: avoid; }
 }

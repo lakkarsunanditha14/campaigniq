@@ -26,7 +26,7 @@ through the same engine. The server refuses any attempt to loosen a mandatory ru
 reconstructs each decision as an eight-step record, from the request and the evidence to the validation and the
 provenance fingerprints, and can re-run the engine to show the decision reproduces.
 
-Evaluation on a synthetic 24-request dataset: 47 API tests, 17 frontend unit tests and 25 browser tests all pass.
+Evaluation on a synthetic 24-request dataset: 48 API tests, 20 frontend unit tests and 30 browser tests all pass.
 Screenshots were captured at five viewport sizes, and a prompt-injection sentence in one request does not change
 its allocation. The engine's competition run is reported in a separate historical section: 26 model calls for
 500 requests on the free tier, with a local self-check (not an official score). The result is a decision tool

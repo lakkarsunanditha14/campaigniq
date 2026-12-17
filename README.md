@@ -15,6 +15,7 @@ admin token.
 |---|---|
 | ![Budget Optimizer](docs/screenshots/budget-optimizer-1440x900-light.png) | ![Experiments](docs/screenshots/experiments-1440x900-light.png) |
 | ![Compliance, dark theme](docs/screenshots/compliance-1440x900-dark.png) | ![Decision Audit, dark theme](docs/screenshots/decision-audit-1440x900-dark.png) |
+| ![Command palette](docs/screenshots/command-palette-1440x900-light.png) | ![Sample planner](docs/screenshots/experiment-planner-1440x900-light.png) |
 
 All screenshots are real captures of the running app, made by `python e2e/screenshots.py` at 1920×1080,
 1440×900, 1280×800, 768×1024 and 390×844 ([docs/screenshots](docs/screenshots)).
@@ -26,13 +27,15 @@ All screenshots are real captures of the running app, made by `python e2e/screen
 | **Overview** | Where is the money going? It shows the latest request per campaign; earlier requests overlap, so their budgets are not added up as spend. Experiment and compliance distributions, and what needs attention. |
 | **Campaigns** | Every campaign and every decision request, with search, filters, date range, sorting, pagination, a comparison of up to three campaigns, and CSV export. Each campaign has a workspace with its brief, markets, ads and requests. |
 | **Budget Optimizer** | What if the budget, the guardrail or the placements change? The engine re-plans. The guardrail can only be tightened (the server enforces this too). Shows original against scenario, the binding constraint for each amount, and projected-outcome intervals. Scenarios can be saved and compared. |
-| **Experiments** | Which A/B results can be trusted? Exact tests on settled counts, effect sizes with 95% intervals, and four readings kept separate: observed difference, significance, causal reading and funding. Also proposed follow-up tests. |
+| **Experiments** | Which A/B results can be trusted? Exact tests on settled counts, effect sizes with 95% intervals, and four readings kept separate: observed difference, significance, causal reading and funding. A sample planner shows how many more settled outcomes, and roughly how much more spend, each arm needs to detect a chosen effect (the engine's own sample-size formula). Also proposed follow-up tests. |
 | **Compliance** | Can a model's compliance claim hold money back? The claim's quote is matched to the source and its facts are checked against records. Shows the review queue and a review dialog that re-plans the request, plus the full decision history. |
-| **Decision Audit** | Why was this decided? An eight-step timeline (request, evidence, statistics, model review, compliance, allocation, validation, provenance), a reproduce button that re-runs the engine, and a sanitized JSON report. |
+| **Decision Audit** | Why was this decided? An eight-step timeline (request, evidence, statistics, model review, compliance, allocation, validation, provenance), a reproduce button that re-runs the engine, a sanitized JSON report, and a printable report (paper or PDF) laid out for someone who never opens the app. |
 | **System Analytics** | Live server figures (health, runs, model calls), kept apart from historical measurements of the competition run (tokens, cost, cache reuse, local evaluation, recorded test results). |
 
-There is also global search (Ctrl K), a collapsible sidebar, breadcrumbs, a demo/synthetic-data indicator, an API
-status dot, and light and dark themes. Every chart has a table view or a data table. Status is always shown with
+There is also a command palette (Ctrl K or `/`) that searches the data and runs actions, keyboard shortcuts (G then
+a letter opens a page; `?` lists them all), a sidebar grouped by task (Plan, Evidence, Record) that can collapse,
+breadcrumbs, a demo/synthetic-data indicator, an API status dot, compact or comfortable table rows, and light and
+dark themes. Every chart has a table view or a data table. Status is always shown with
 an icon and a label, never by colour alone.
 
 ## Quick start (Windows)
@@ -90,7 +93,7 @@ The Budget Optimizer re-runs steps 3 to 5 with the user's changes. It can only m
 
 ## Verified results
 
-- Dashboard: 47 API, 17 unit and 25 browser tests pass (`docs/test-results.json`).
+- Dashboard: 48 API, 20 unit and 30 browser tests pass (`docs/test-results.json`).
 - Competition engine, re-checked after this work from a clean copy:
   - 110/110 engine tests;
   - 500 rows reproduced offline, with `output.csv` byte-identical;
@@ -164,9 +167,9 @@ See [docs/security.md](docs/security.md).
 
 | Suite | Command | Result (recorded in `docs/test-results.json`) |
 |---|---|---|
-| API | `cd backend && python -m pytest -q tests` | 47 passed |
-| Frontend units | `cd frontend && npm test` | 17 passed |
-| Browser (Chromium) | `python -m pytest e2e -q` after `npm run build` | 25 passed |
+| API | `cd backend && python -m pytest -q tests` | 48 passed |
+| Frontend units | `cd frontend && npm test` | 20 passed |
+| Browser (Chromium) | `python -m pytest e2e -q` after `npm run build` | 30 passed |
 
 `python scripts/record_test_results.py` runs all three suites and records the real counts, which System
 Analytics then shows. The engine's own local evaluator is a self-check written for this project; **its PASS count

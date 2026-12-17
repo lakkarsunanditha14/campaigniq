@@ -1,22 +1,22 @@
 {
-  "recorded_at": "2026-12-17T09:11:21+00:00",
+  "recorded_at": "2026-12-17T09:44:53+00:00",
   "suites": [
     {
       "name": "API (pytest)",
       "command": "python -X utf8 -m pytest -q -p no:cacheprovider tests",
-      "passed": 47,
+      "passed": 48,
       "failed": 0
     },
     {
       "name": "Frontend units (Vitest)",
       "command": "npm test",
-      "passed": 17,
+      "passed": 20,
       "failed": 0
     },
     {
       "name": "Browser (Playwright, Chromium)",
       "command": "python -X utf8 -m pytest -q -p no:cacheprovider e2e",
-      "passed": 25,
+      "passed": 30,
       "failed": 0
     }
   ],

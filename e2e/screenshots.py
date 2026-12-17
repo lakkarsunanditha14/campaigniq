@@ -23,14 +23,31 @@ PAGES = [  # (name, path)
 # Every page at the main desktop size; the overview and the optimizer at every size; a dark set at 1440.
 PLAN = ([(n, p, (1440, 900), "light") for n, p in PAGES]
         + [(n, p, vp, "light") for n, p in PAGES if n in ("overview", "budget-optimizer") for vp in VIEWPORTS if vp != (1440, 900)]
-        + [(n, p, (1440, 900), "dark") for n, p in PAGES if n in ("overview", "experiments", "compliance", "decision-audit")])
+        + [(n, p, (1440, 900), "dark") for n, p in PAGES if n in ("overview", "experiments", "compliance", "decision-audit")]
+        # feature close-ups: the command palette, the sample planner, and the decision report as printed (A4 width)
+        + [("command-palette", "/audit/case_19", (1440, 900), "light"),
+           ("experiment-planner", "/experiments?focus=ab-test_02", (1440, 900), "light"),
+           ("decision-report-print", "/audit/case_19", (794, 1123), "light")])
 
 
-def prepare(page: Page, name: str) -> None:
+def prepare(page: Page, name: str) -> bool:
+    """Put the page in the state the shot shows. Returns True when the shot keeps its own scroll position."""
     if name == "budget-optimizer":  # show a real scenario result from the engine
         page.get_by_label("Budget (USD)").fill("300")
         page.get_by_role("button", name="Run simulation").click()
         page.get_by_text("original $160").first.wait_for()
+    elif name == "command-palette":
+        page.keyboard.press("Control+k")
+        page.get_by_role("dialog").get_by_role("combobox").fill("case_1")
+        page.get_by_role("option", name="case_10").first.wait_for()
+    elif name == "experiment-planner":
+        page.get_by_role("heading", name="Sample planner · how much more data would settle it").scroll_into_view_if_needed()
+        page.evaluate("window.scrollBy(0, 260)")
+        return True
+    elif name == "decision-report-print":
+        page.emulate_media(media="print")
+        page.locator(".print-report").wait_for()
+    return False
 
 
 def main() -> None:
@@ -49,11 +66,12 @@ def main() -> None:
                 page.goto(path)
                 page.get_by_role("heading", level=1).wait_for()
                 page.wait_for_load_state("networkidle")
-                prepare(page, name)
-                page.evaluate("window.scrollTo(0, 0)")
+                keep_scroll = prepare(page, name)
+                if not keep_scroll:
+                    page.evaluate("window.scrollTo(0, 0)")
                 page.wait_for_timeout(600)
                 target = OUT / f"{name}-{w}x{h}-{theme}.png"
-                page.screenshot(path=str(target))  # the viewport as a user sees it on first load
+                page.screenshot(path=str(target))  # the viewport as a user sees it
                 written.append(target)
                 print(target.relative_to(ROOT))
                 ctx.close()

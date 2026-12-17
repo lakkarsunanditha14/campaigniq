@@ -5,9 +5,16 @@ Run `./start.ps1` in PowerShell from the `campaigniq` folder, then open http://l
 **Demo · synthetic data**: brands and numbers are invented, and no AI model is called.
 
 ## Finding your way
-- **Sidebar:** the seven pages. "Collapse" at the bottom narrows it, and the choice is remembered.
-- **Search (Ctrl K):** type two or more letters to find campaigns, requests, experiments or compliance claims.
-  Use the arrow keys and Enter to open one.
+- **Sidebar:** the seven pages, grouped as Plan, Evidence and Record. "Collapse" (or the `[` key) narrows it, and
+  the choice is remembered. The box at the bottom names the run every page is reading.
+- **Command palette (Ctrl K or `/`):** lists the pages and actions (theme, row density, sidebar, API docs). On a
+  Decision Audit page it also offers to print, optimize or export that request. Type two or more letters to search
+  campaigns, requests, experiments and compliance claims. Arrow keys move, Enter opens, and Shift+Enter opens a
+  request in the Budget Optimizer.
+- **Keyboard shortcuts:** press G and then a letter to open a page: O Overview, C Campaigns, B Budget Optimizer,
+  E Experiments, R Compliance, A Decision Audit, S System Analytics. Press `?` for the full list. Single-key
+  shortcuts are ignored while you type in a field.
+- **Row density:** the rows button in the header switches tables between comfortable and compact rows.
 - **Theme:** the sun or moon button switches between light and dark.
 - **The (i) buttons** explain how a figure is calculated.
 
@@ -47,6 +54,12 @@ interval that crosses 1.0 is not a significant difference. Each comparison has f
 
 A significant result in a confounded test is not proof that the creative caused it.
 
+**Sample planner.** Under each comparison, pick the effect to detect (the observed ratio, or a 10%, 20%, 30% or
+50% change). The planner shows how many settled outcomes each arm needs at α = 0.05 and 80% power, how far each arm
+is from that, and roughly what the extra outcomes would cost at each arm's observed cost per outcome. The sample
+sizes use the engine's own formula; the spend is an estimate for planning, not a budget recommendation. For a
+confounded comparison the planner says that more data would not help, because the arms are not comparable.
+
 ## Compliance
 The **Queue** lists claims the records can neither support nor contradict. Their ads stay unfunded until a person
 decides.
@@ -76,7 +89,10 @@ Pick a request on the left. The timeline shows, in order:
 
 Click a step to open it.
 - **Reproduce** re-runs the engine and reports whether the result is identical.
-- **Export report** downloads a JSON record with no keys or local paths.
+- **Export JSON** downloads a JSON record with no keys or local paths.
+- **Print report** opens the browser's print dialog with a one-to-two-page report: the request, the recommended
+  allocation with projected ranges, the rationale, the statistical and compliance findings, the checks, the cited
+  evidence and the run fingerprints. Choose "Save as PDF" for a file. It always prints in light colours.
 
 ## System Analytics
 The top section shows this server now: health, mode, the dataset, engine runs and model calls (always 0 in demo

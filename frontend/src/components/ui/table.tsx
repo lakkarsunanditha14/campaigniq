@@ -3,20 +3,24 @@ import type { TableHTMLAttributes, TdHTMLAttributes, ThHTMLAttributes } from "re
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/format";
 
-export function Table({ className, ...props }: TableHTMLAttributes<HTMLTableElement>) {
+/**
+ * Data table. Rows follow the density setting (Comfortable or Compact). With maxHeight the body scrolls inside the
+ * table and the header row stays in view.
+ */
+export function Table({ className, maxHeight, ...props }: TableHTMLAttributes<HTMLTableElement> & { maxHeight?: string }) {
   return (
-    <div className="w-full overflow-x-auto">
-      <table className={cn("w-full border-collapse text-[13px]", className)} {...props} />
+    <div className={cn("w-full overflow-x-auto", maxHeight && "overflow-y-auto")} style={maxHeight ? { maxHeight } : undefined}>
+      <table className={cn("data-table w-full border-collapse text-[13px]", className)} {...props} />
     </div>
   );
 }
 
 export function Th({ className, ...props }: ThHTMLAttributes<HTMLTableCellElement>) {
-  return <th scope="col" className={cn("h-8 border-b border-line bg-surface-2/60 px-3 text-left text-xs font-medium whitespace-nowrap text-ink-2", className)} {...props} />;
+  return <th scope="col" className={cn("sticky top-0 z-[1] h-[var(--th-h)] border-b border-line bg-th px-3 text-left text-xs font-medium whitespace-nowrap text-ink-2", className)} {...props} />;
 }
 
 export function Td({ className, ...props }: TdHTMLAttributes<HTMLTableCellElement>) {
-  return <td className={cn("border-b border-line px-3 py-2 align-top text-ink", className)} {...props} />;
+  return <td className={cn("border-b border-line px-3 py-[var(--td-py)] align-top text-ink", className)} {...props} />;
 }
 
 export type Sort<K extends string> = { key: K; dir: "asc" | "desc" };

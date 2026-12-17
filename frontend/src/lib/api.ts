@@ -72,8 +72,15 @@ export type Statistics = {
 
 export type Experiment = {
   comparison_id: string; case_id: string; campaign_id: string; objective: string; secondary_rule: string;
-  reported_on: string; held_fixed_note: string; arms: Arm[]; statistics: Statistics;
+  reported_on: string; held_fixed_note: string; arms: Arm[]; statistics: Statistics; plan: SamplePlan | null;
 };
+
+export type PlanRow = {
+  label: string; kind: "observed" | "target"; ratio: number; outcomes_per_arm: number; extra_outcomes: number;
+  extra_spend_usd: number | null; enough_now: boolean;
+  arms: { arm_id: string; have: number; extra: number; cost_per_outcome: number | null; extra_spend_usd: number | null }[];
+};
+export type SamplePlan = { alpha: number; power: number; rows: PlanRow[] };
 export type PackTest = Pick<Experiment, "comparison_id" | "reported_on" | "held_fixed_note" | "arms" | "statistics">;
 
 export type Decision = { id: number; block_id: string; decision: "uphold" | "overturn"; note: string; reviewer: string; created_at: string };
@@ -255,7 +262,7 @@ export const api = {
   campaign: (id: string) => request<CampaignDetail>(`/api/campaigns/${encodeURIComponent(id)}`),
   cases: () => request<Page<CaseRow>>("/api/cases?limit=100"),
   caseDetail: (id: string) => request<CaseDetail>(`/api/cases/${encodeURIComponent(id)}`),
-  experiments: () => request<Page<Experiment> & { proposed: ProposedTest[]; thresholds: { alpha: number; min_outcomes_per_arm: number; min_secondary_denominator: number } }>("/api/experiments?limit=100"),
+  experiments: () => request<Page<Experiment> & { proposed: ProposedTest[]; thresholds: { alpha: number; min_outcomes_per_arm: number; min_secondary_denominator: number; power: number } }>("/api/experiments?limit=100"),
   compliance: () => request<Compliance>("/api/compliance"),
   evidence: (id: string) => request<Evidence>(`/api/evidence/${encodeURIComponent(id)}`),
   runs: () => request<Page<Run> & { current_run_id: string }>("/api/runs?limit=100"),

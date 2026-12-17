@@ -7,9 +7,9 @@ Data: the synthetic demo dataset (24 requests). Mode: demo, with no model calls.
 
 | Suite | Tests | Passed | Failed | Source |
 |---|---|---|---|---|
-| API (pytest) | 47 | 47 | 0 | `docs/test-results.json` |
-| Frontend units (Vitest) | 17 | 17 | 0 | `docs/test-results.json` |
-| Browser (Playwright, Chromium) | 25 | 25 | 0 | `docs/test-results.json` |
+| API (pytest) | 48 | 48 | 0 | `docs/test-results.json` |
+| Frontend units (Vitest) | 20 | 20 | 0 | `docs/test-results.json` |
+| Browser (Playwright, Chromium) | 30 | 30 | 0 | `docs/test-results.json` |
 | TypeScript strict typecheck | – | clean | – | `npm run typecheck` |
 | Dependency audit | – | 0 vulnerabilities | – | `npm audit` |
 

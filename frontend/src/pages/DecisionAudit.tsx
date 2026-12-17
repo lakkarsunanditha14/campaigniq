@@ -1,8 +1,9 @@
-import { CheckCircle2, ChevronDown, Download, RefreshCw, Search, XCircle } from "lucide-react";
+import { CheckCircle2, ChevronDown, Download, Printer, RefreshCw, Search, XCircle } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { RetentionLine } from "@/charts/charts";
 import { EmptyState, QueryView } from "@/components/feedback";
+import { PrintReport } from "@/components/PrintReport";
 import { KV, Mono, PageHeader, Quote, SectionLabel } from "@/components/page";
 import { Status } from "@/components/status";
 import { Button } from "@/components/ui/button";
@@ -247,22 +248,26 @@ export default function DecisionAudit() {
 
   return (
     <>
-      <PageHeader title="Decision Audit"
-        description="The record behind each decision: what was asked, the evidence read, the tests and checks applied, and where each input came from. It shows tool records and delivered summaries, not hidden model reasoning." />
+      <div className="print:hidden"><PageHeader title="Decision Audit"
+        description="The record behind each decision: what was asked, the evidence read, the tests and checks applied, and where each input came from. It shows tool records and delivered summaries, not hidden model reasoning." /></div>
       <QueryView query={cases} label="Loading decision requests">{() => (
-        <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
-          <CaseList cases={list} selected={caseId ?? ""} brand={brand} />
+        <div className="grid gap-4 print:block lg:grid-cols-[280px_minmax(0,1fr)]">
+          <div className="print:hidden"><CaseList cases={list} selected={caseId ?? ""} brand={brand} /></div>
           <div className="min-w-0">
             {!caseId ? <EmptyState title="No decision requests">The dataset has none.</EmptyState> : (
               <QueryView query={ev} label={`Loading ${caseId}`}>{(e) => (
                 <>
+                  <PrintReport ev={e} brand={brand(e.campaign_id)} />
+                  <div className="print:hidden">
                   <div className="mb-3 flex flex-wrap items-center gap-2">
                     <h2 className="mr-auto text-[15px] font-semibold"><span className="font-mono">{e.case_id}</span> <span className="font-normal text-ink-2">· {brand(e.campaign_id)}</span></h2>
                     <Recheck key={e.case_id} ev={e} />
-                    <Button asChild size="sm"><a href={apiUrl(`/api/reports/${e.case_id}`)} download={`campaigniq-${e.case_id}-report.json`}><Download />Export report</a></Button>
+                    <Button asChild size="sm"><a href={apiUrl(`/api/reports/${e.case_id}`)} download={`campaigniq-${e.case_id}-report.json`}><Download />Export JSON</a></Button>
+                    <Button size="sm" onClick={() => window.print()}><Printer />Print report</Button>
                     <Button asChild size="sm" variant="primary"><Link to={`/budget?case=${e.case_id}`}>Optimize</Link></Button>
                   </div>
                   <Timeline key={e.case_id} ev={e} brand={brand(e.campaign_id)} />
+                  </div>
                 </>
               )}</QueryView>
             )}

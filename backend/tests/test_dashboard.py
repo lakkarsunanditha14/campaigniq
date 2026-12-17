@@ -142,7 +142,7 @@ def test_search_is_bounded_and_typed(client):
 # ---------------------------------------------------- experiments, proposals
 def test_experiments_include_engine_thresholds_and_proposals(client):
     e = client.get("/api/experiments?limit=100").json()
-    assert e["thresholds"] == {"alpha": 0.05, "min_outcomes_per_arm": 10, "min_secondary_denominator": 30}
+    assert e["thresholds"] == {"alpha": 0.05, "min_outcomes_per_arm": 10, "min_secondary_denominator": 30, "power": 0.8}
     assert isinstance(e["proposed"], list)
     assert isinstance(client.get("/api/compliance").json()["recommendations"], list)
 
@@ -205,3 +205,23 @@ def test_media_serving_stays_inside_the_dataset(client):
 
 def test_spa_routes_are_not_shadowed_by_the_api(client: TestClient):
     assert client.get("/api/nope").status_code == 404
+
+
+def test_sample_planner_uses_the_engine_formula(client):
+    from campaigniq_api.main import S
+    items = client.get("/api/experiments?limit=100").json()["items"]
+    analyzed = [e for e in items if e["statistics"].get("primary", {}).get("outcomes_per_arm_for_20pct")]
+    assert analyzed
+    for e in analyzed:
+        plan = e["plan"]
+        row = next(r for r in plan["rows"] if r["label"] == "20% change")
+        # identical to the figure the engine itself reports for a 20% change
+        assert row["outcomes_per_arm"] == e["statistics"]["primary"]["outcomes_per_arm_for_20pct"]
+        for a, arm in zip(row["arms"], e["arms"]):
+            assert a["have"] == arm["outcomes"] and a["extra"] == max(0, row["outcomes_per_arm"] - arm["outcomes"])
+        assert row["extra_outcomes"] == sum(a["extra"] for a in row["arms"])
+        smaller = [r["outcomes_per_arm"] for r in plan["rows"] if r["kind"] == "target"]
+        assert smaller == sorted(smaller, reverse=True)  # bigger effects need fewer outcomes
+    assert S.engine.outcomes_per_arm(1.0) is None and S.engine.outcomes_per_arm(0) is None
+    pending = [e for e in items if e["statistics"]["verdict"] == "PENDING"]
+    assert all(e["plan"] is None for e in pending)

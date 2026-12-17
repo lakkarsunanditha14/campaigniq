@@ -164,3 +164,76 @@ def test_human_review_flow(page):
     expect(page.get_by_role("status").filter(has_text="Decision recorded")).to_contain_text("uphold")
     expect(page.get_by_text("The review queue is empty")).to_be_visible()
     expect(panel(page, "Review history")).to_contain_text("E2E: checked the served footage.")
+
+
+def test_command_palette_runs_actions_and_page_shortcuts(page):
+    page.goto("/")
+    expect(page.get_by_role("heading", level=1)).to_have_text("Overview")
+    before = page.evaluate("document.documentElement.dataset.theme")
+    page.keyboard.press("Control+k")
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("combobox").fill("theme")
+    dialog.get_by_role("option", name=re.compile("Switch to (light|dark) theme")).click()
+    expect(dialog).to_be_hidden()
+    assert page.evaluate("document.documentElement.dataset.theme") != before
+    # G then a letter goes to a page; "?" opens the list of shortcuts
+    page.keyboard.press("g")
+    page.keyboard.press("e")
+    expect(page.get_by_role("heading", level=1)).to_have_text("Experiments")
+    page.keyboard.press("?")
+    expect(page.get_by_role("dialog", name="Keyboard shortcuts")).to_be_visible()
+    page.keyboard.press("Escape")
+    # shortcuts stay quiet while typing in a field
+    page.goto("/audit")
+    page.get_by_label("Filter requests").fill("ge")
+    expect(page.get_by_role("heading", level=1)).to_have_text("Decision Audit")
+
+
+def test_palette_opens_a_request_in_the_optimizer(page):
+    page.goto("/")
+    expect(page.get_by_role("heading", level=1)).to_have_text("Overview")
+    page.keyboard.press("/")
+    box = page.get_by_role("dialog").get_by_role("combobox")
+    box.fill("case_12")
+    expect(page.get_by_role("option", name=re.compile("case_12")).first).to_be_visible()
+    box.press("Shift+Enter")
+    expect(page).to_have_url(re.compile(r"/budget\?case=case_12$"))
+
+
+def test_density_setting_changes_rows_and_persists(page):
+    page.goto("/campaigns?view=requests")
+    cell = page.get_by_role("table").locator("tbody td").first
+    comfortable = cell.bounding_box()["height"]
+    page.get_by_role("button", name="Use compact rows").click()
+    expect(page.get_by_role("button", name="Use comfortable rows")).to_have_attribute("aria-pressed", "true")
+    assert cell.bounding_box()["height"] < comfortable
+    page.reload()
+    assert page.evaluate("document.documentElement.dataset.density") == "compact"
+
+
+def test_sample_planner_matches_the_engine_figure(page, api):
+    e = next(x for x in api("/api/experiments?limit=100")["items"] if x["statistics"]["verdict"] == "INCONCLUSIVE")
+    page.goto(f"/experiments?focus={e['comparison_id']}")
+    detail = page.locator(f"section#{e['comparison_id']}")
+    detail.get_by_role("radio", name="20%").click()
+    need = e["statistics"]["primary"]["outcomes_per_arm_for_20pct"]
+    expect(detail).to_contain_text(f"each arm needs {need:,} settled outcomes")
+    confounded = next(x for x in api("/api/experiments?limit=100")["items"] if x["statistics"]["verdict"] == "CONFOUNDED")
+    page.goto(f"/experiments?focus={confounded['comparison_id']}")
+    expect(page.get_by_text("More data would not settle this comparison")).to_be_visible()
+
+
+def test_print_layout_shows_only_the_decision_report(page, api):
+    ev = api("/api/evidence/case_19")
+    page.goto("/audit/case_19")
+    expect(page.get_by_role("button", name="Print report")).to_be_visible()
+    report = page.locator(".print-report")
+    expect(report).to_be_hidden()                      # screen: the interactive page only
+    page.emulate_media(media="print")
+    expect(report).to_be_visible()
+    expect(page.get_by_role("navigation", name="Main")).to_be_hidden()
+    expect(page.get_by_role("button", name="Reproduce")).to_be_hidden()
+    expect(report).to_contain_text("case_19")
+    expect(report).to_contain_text(money(float(ev["output"]["unallocated_budget_usd"])))
+    for a in ev["output"]["allocations"]:
+        expect(report).to_contain_text(a["ad_variant_id"])

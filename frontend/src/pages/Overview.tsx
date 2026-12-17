@@ -131,7 +131,7 @@ function Body({ data }: { data: O }) {
         <Table>
           <thead><tr><Th>Request</Th><Th>Campaign</Th><Th>Cutoff</Th><Th className="text-right">Available</Th><Th className="text-right">Recommended</Th><Th>Funded placements</Th><Th>Status</Th></tr></thead>
           <tbody>{recent.map((r) => (
-            <tr key={r.case_id} className="hover:bg-surface-2/60">
+            <tr key={r.case_id}>
               <Td><Link to={`/audit/${r.case_id}`} className="font-mono text-xs text-accent hover:underline">{r.case_id}</Link></Td>
               <Td>{brand(r.campaign_id)}</Td>
               <Td className="whitespace-nowrap text-ink-2">{shortDate(r.as_of)}</Td>

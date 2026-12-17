@@ -1,16 +1,19 @@
-import { ChevronRight, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, X } from "lucide-react";
+import { ChevronRight, Menu, Moon, PanelLeftClose, PanelLeftOpen, Rows3, Rows4, Search, Sun, X } from "lucide-react";
 import { Dialog as D } from "radix-ui";
 import { Suspense, useEffect, useState } from "react";
-import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Loading } from "@/components/feedback";
 import { Wordmark } from "@/components/layout/Logo";
-import { crumbs, NAV } from "@/components/layout/nav";
+import { crumbs, NAV, NAV_SECTIONS } from "@/components/layout/nav";
 import { SearchDialog } from "@/components/layout/SearchDialog";
+import { ShortcutsDialog } from "@/components/layout/ShortcutsDialog";
 import { Button } from "@/components/ui/button";
+import { Kbd } from "@/components/ui/kbd";
 import { Tip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/format";
 import { useHealth } from "@/lib/queries";
+import { useShortcuts } from "@/lib/shortcuts";
 
 type Theme = "light" | "dark";
 
@@ -22,8 +25,22 @@ function useStored<T extends string>(key: string, initial: () => T) {
 
 function NavItems({ collapsed, onNavigate }: { collapsed?: boolean; onNavigate?: () => void }) {
   return (
+    <div className="flex flex-col gap-4">
+      {NAV_SECTIONS.map((section) => (
+        <div key={section}>
+          {collapsed ? (section !== NAV_SECTIONS[0] && <div aria-hidden className="mx-auto mb-1.5 h-px w-5 bg-line-strong" />)
+            : <p className="mb-1 px-2.5 text-[11px] font-medium text-ink-3">{section}</p>}
+          <NavGroup items={NAV.filter((n) => n.section === section)} collapsed={collapsed} onNavigate={onNavigate} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function NavGroup({ items, collapsed, onNavigate }: { items: (typeof NAV)[number][]; collapsed?: boolean; onNavigate?: () => void }) {
+  return (
     <ul className="flex flex-col gap-px">
-      {NAV.map(({ to, label, icon: Icon, ...rest }) => {
+      {items.map(({ to, label, icon: Icon, ...rest }) => {
         const link = (
           <NavLink to={to} end={"end" in rest} onClick={onNavigate} aria-label={collapsed ? label : undefined}
             className={({ isActive }) => cn(
@@ -38,6 +55,19 @@ function NavItems({ collapsed, onNavigate }: { collapsed?: boolean; onNavigate?:
         return <li key={to}>{collapsed ? <Tip content={label}>{link}</Tip> : link}</li>;
       })}
     </ul>
+  );
+}
+
+/** The run every page is reading, so a screenshot or a printout can be traced back to it. */
+function RunFooter({ collapsed }: { collapsed: boolean }) {
+  const { data } = useHealth();
+  if (!data || collapsed) return null;
+  return (
+    <div className="mx-3 mb-2 rounded-md border border-line px-2.5 py-2 text-[11px] leading-4 text-ink-3">
+      <div className="flex justify-between gap-2"><span>Run</span><span className="font-mono text-ink-2">{data.current_run_id.replace("run_", "").slice(0, 8)}</span></div>
+      <div className="flex justify-between gap-2"><span>Requests</span><span className="tabular text-ink-2">{data.cases}</span></div>
+      <div className="flex justify-between gap-2"><span>Model calls</span><span className="tabular text-ink-2">{data.mode === "demo" ? "0 (demo)" : "live"}</span></div>
+    </div>
   );
 }
 
@@ -67,19 +97,20 @@ export default function AppShell() {
   const [theme, setTheme] = useStored<Theme>("campaigniq-theme",
     () => (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
   const [collapsed, setCollapsed] = useStored<"0" | "1">("campaigniq-sidebar", () => "0");
+  const [density, setDensity] = useStored<"comfortable" | "compact">("campaigniq-density", () => "comfortable");
   const [searchOpen, setSearchOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const trail = crumbs(pathname);
 
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setSearchOpen(true); }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  useEffect(() => { document.documentElement.dataset.density = density; }, [density]);
+  const toggleDensity = () => setDensity((d) => (d === "compact" ? "comfortable" : "compact"));
+  const toggleSidebar = () => setCollapsed((c) => (c === "1" ? "0" : "1"));
+  const toggleTheme = () => setTheme((t) => (t === "dark" ? "light" : "dark"));
+  useShortcuts({ palette: () => setSearchOpen(true), help: () => setHelpOpen(true), sidebar: toggleSidebar, go: (p) => navigate(p) });
   useEffect(() => {
     document.title = `${trail.map((c) => c.label).reverse().join(" · ")} · CampaignIQ`;
     window.scrollTo(0, 0);
@@ -92,15 +123,16 @@ export default function AppShell() {
         Skip to content
       </a>
 
-      <aside className={cn("sticky top-0 hidden h-screen shrink-0 flex-col border-r border-line bg-surface lg:flex", isCollapsed ? "w-14" : "w-56")}>
+      <aside className={cn("sticky top-0 hidden h-screen print:!hidden shrink-0 flex-col border-r border-line bg-surface lg:flex", isCollapsed ? "w-14" : "w-56")}>
         <div className={cn("flex h-12 items-center", isCollapsed ? "justify-center" : "px-4")}>
           <Link to="/" aria-label="CampaignIQ overview"><Wordmark collapsed={isCollapsed} /></Link>
         </div>
-        <nav aria-label="Main" className="flex-1 px-3 pt-2"><NavItems collapsed={isCollapsed} /></nav>
+        <nav aria-label="Main" className="flex-1 overflow-y-auto px-3 pt-3"><NavItems collapsed={isCollapsed} /></nav>
+        <RunFooter collapsed={isCollapsed} />
         <div className={cn("border-t border-line p-2", isCollapsed && "flex justify-center")}>
           <Button variant="ghost" size={isCollapsed ? "icon-sm" : "sm"} className={cn(!isCollapsed && "w-full justify-start text-ink-3")}
-            onClick={() => setCollapsed(isCollapsed ? "0" : "1")} aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}>
-            {isCollapsed ? <PanelLeftOpen /> : <><PanelLeftClose />Collapse</>}
+            onClick={toggleSidebar} aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}>
+            {isCollapsed ? <PanelLeftOpen /> : <><PanelLeftClose />Collapse<Kbd className="ml-auto">[</Kbd></>}
           </Button>
         </div>
       </aside>
@@ -119,7 +151,7 @@ export default function AppShell() {
       </D.Root>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-12 items-center gap-3 border-b border-line bg-surface/95 px-3 backdrop-blur-sm sm:px-5">
+        <header className="sticky top-0 z-30 flex h-12 print:hidden items-center gap-3 border-b border-line bg-surface/95 px-3 backdrop-blur-sm sm:px-5">
           <Button variant="ghost" size="icon-sm" className="lg:hidden" aria-label="Open menu" onClick={() => setMenuOpen(true)}><Menu /></Button>
           <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
             <ol className="flex min-w-0 items-center gap-1 text-[13px]">
@@ -136,22 +168,28 @@ export default function AppShell() {
           <button type="button" onClick={() => setSearchOpen(true)} aria-label="Search (Ctrl K)"
             className="flex h-8 cursor-pointer items-center gap-2 rounded-md border border-line-strong bg-surface px-2.5 text-[13px] text-ink-3 hover:bg-surface-2 md:w-64">
             <Search aria-hidden className="size-4" /><span className="hidden md:inline">Search</span>
-            <kbd className="ml-auto hidden rounded border border-line px-1 text-[10px] md:inline">Ctrl K</kbd>
+            <span className="ml-auto hidden items-center gap-0.5 md:flex"><Kbd>Ctrl</Kbd><Kbd>K</Kbd></span>
           </button>
           <SystemStatus />
+          <Tip content={density === "compact" ? "Comfortable rows" : "Compact rows"}>
+            <Button variant="ghost" size="icon-sm" className="hidden sm:inline-flex" aria-label={density === "compact" ? "Use comfortable rows" : "Use compact rows"}
+              aria-pressed={density === "compact"} onClick={toggleDensity}>{density === "compact" ? <Rows3 /> : <Rows4 />}</Button>
+          </Tip>
           <Tip content={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}>
             <Button variant="ghost" size="icon-sm" aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun /> : <Moon />}</Button>
+              onClick={toggleTheme}>{theme === "dark" ? <Sun /> : <Moon />}</Button>
           </Tip>
         </header>
 
-        <main id="main" className="mx-auto w-full max-w-[1440px] flex-1 px-3 py-5 sm:px-5 lg:px-6">
+        <main id="main" className="mx-auto w-full max-w-[1440px] flex-1 px-3 py-5 print:max-w-none print:p-0 sm:px-5 lg:px-6">
           <ErrorBoundary key={pathname}>
             <Suspense fallback={<Loading />}><Outlet /></Suspense>
           </ErrorBoundary>
         </main>
       </div>
-      <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} />
+      <SearchDialog open={searchOpen} onOpenChange={setSearchOpen}
+        ctx={{ theme, toggleTheme, sidebarCollapsed: isCollapsed, toggleSidebar, showHelp: () => setHelpOpen(true), density, toggleDensity }} />
+      <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
     </div>
   );
 }

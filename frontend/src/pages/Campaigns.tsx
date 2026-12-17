@@ -113,7 +113,7 @@ function CampaignTable({ items, objectives }: { items: CampaignSummary[]; object
           </tr></thead>
           <tbody>{pageRows.map((c) => (
             <Fragment key={c.campaign_id}>
-              <tr className="hover:bg-surface-2/60">
+              <tr>
                 <Td><Checkbox aria-label={`Compare ${c.brand}`} checked={picked.includes(c.campaign_id)} onChange={() => toggle(c.campaign_id)}
                   disabled={!picked.includes(c.campaign_id) && picked.length >= 3} /></Td>
                 <Td><button type="button" aria-expanded={open === c.campaign_id} aria-label={`Details for ${c.brand}`} className="cursor-pointer text-ink-3 hover:text-ink"
@@ -205,9 +205,9 @@ function RequestTable({ items, campaigns, objectives }: { items: CaseRow[]; camp
             <Th>Status</Th><Th><span className="sr-only">Actions</span></Th>
           </tr></thead>
           <tbody>{pageRows.map((r) => (
-            <tr key={r.case_id} className="hover:bg-surface-2/60">
+            <tr key={r.case_id}>
               <Td className="font-mono text-xs">{r.case_id}</Td>
-              <Td>{brand(r.campaign_id)}<div className="max-w-md truncate text-xs text-ink-3" title={r.question}>{r.question}</div></Td>
+              <Td>{brand(r.campaign_id)}<div className="max-w-[clamp(12rem,calc(100vw-70rem),28rem)] truncate text-xs text-ink-3" title={r.question}>{r.question}</div></Td>
               <Td className="whitespace-nowrap text-ink-2">{shortDate(r.as_of)}</Td>
               <Td className="text-right tabular">{money(r.budget_usd)}</Td>
               <Td className="text-right tabular">{money(r.allocated_usd)}</Td>
