@@ -4,8 +4,10 @@ All tests run in demo mode and make no model calls.
 
 | Suite | Command | What it covers |
 |---|---|---|
-| API (29 tests) | `cd backend && python -m pytest -q` | See the API list below |
-| Browser (20 tests) | `python -m pytest e2e -q` (after `npm run build`) | See the browser list below |
+| API (47 tests) | `cd backend && python -m pytest -q tests` | See the API list below |
+| Frontend units (17 tests) | `cd frontend && npm test` | Formatting and CSV safety, scenario input rules, status labels, pagination, the segmented control |
+| Browser (25 tests) | `python -m pytest e2e -q` (after `npm run build`) | See the browser list below |
+| All of the above, recorded | `python scripts/record_test_results.py` | Writes real counts to `docs/test-results.json` |
 | Demo data | `python demo_data/generate.py --check` | Regenerates from the seed and compares content hashes |
 | Web types and build | `cd frontend && npm run typecheck && npm run build` | Strict TypeScript, production build |
 
@@ -17,28 +19,49 @@ The API suite covers:
 - security headers, CORS, body limits, the rate limit and token rules;
 - proxy-forwarded requests;
 - no leaked private fields;
-- exports and demo-data reproducibility.
+- exports and demo-data reproducibility;
+- dashboard endpoints (`test_dashboard.py`):
+  - latest-request totals, which count each campaign once;
+  - filters, sorting and unknown-sort refusal;
+  - request detail;
+  - the guardrail that can only be tightened;
+  - scenario detail that reconciles with the plan;
+  - saved scenarios recomputed by the server;
+  - bounded search;
+  - engine thresholds;
+  - historical figures read from the files, and handling of missing files;
+  - the sanitized case report;
+  - media off by default, and paths that cannot be controlled by the client.
 
 The browser suite runs the real API serving the production build in Chromium. It covers:
 - every page renders with no console errors, failed requests or server errors;
-- the totals on screen equal the API's;
-- chart table views and search;
-- a what-if run;
-- experiment filters;
-- the evidence re-run reproducing the stored plan;
-- theme persistence and the keyboard skip link;
-- no horizontal overflow at 375 px;
+- overview figures equal the API's, including the table view;
+- the redirect from old evidence links;
+- global search (Ctrl K) to a campaign;
+- campaign filters kept in the URL across a reload;
+- a scenario run, and refusal of a looser guardrail;
+- experiment filters and the interval plot;
+- the audit reproduce button and expandable timeline steps;
+- theme and sidebar persistence, and the keyboard skip link;
+- no horizontal overflow at 390 px and 768 px;
 - the content security policy;
-- the full review flow (a note that is too short is rejected first).
+- saving a scenario;
+- the full review flow in the dialog.
 
 ## Screenshots
 
 `python e2e/screenshots.py` starts its own server with clean state and saves real captures of the running app
-to `docs/screenshots/`. They show synthetic demo data, which the app's banner says.
+to `docs/screenshots/`:
+- every page at 1440×900;
+- the Overview and the Budget Optimizer also at 1920×1080, 1280×800, 768×1024 and 390×844;
+- four pages in the dark theme.
+
+They show synthetic demo data, which the app's header says.
 
 ## Not covered
 
 - Live mode: six real calls on three cases only (see `live-test.md`). There is no automated live test, since each run costs free-tier quota.
 - The container image: never built.
 - The CI workflow: never run on GitHub.
-- Browsers other than Chromium, and screen-reader testing.
+- Browsers other than Chromium (Firefox and WebKit were not installed), and screen-reader testing.
+- Media previews with real files: the demo dataset has no media, so only the refusal and path rules are tested.

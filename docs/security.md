@@ -46,3 +46,20 @@ change the plan.
   deployment is therefore read-only for reviews, which matches the brief's "demo is read-only".
 - SQLite suits one server process. Several replicas would need a shared database.
 - No independent penetration test has been done.
+
+## Dashboard additions (this release)
+
+- **Guardrail input:** a scenario's guardrail limit may only be equal to or below the client's limit. The server
+  refuses a looser value with 422; the browser check is a convenience, not the protection.
+- **Saved scenarios:** the body carries inputs only. The server recomputes the plan before storing it, so a client
+  cannot store invented results. Saving needs the same permission as a review decision: a local request, or the
+  admin token.
+- **Media:** `/api/media/{ad_id}/{index}` is off unless `CAMPAIGNIQ_SERVE_MEDIA=1`, because competition creatives
+  must not be redistributed. When on:
+  - the file is found through the dataset's ad record, never a path from the client;
+  - it must resolve inside the dataset's `media` folder;
+  - only image and MP4 types are served, with `Cross-Origin-Resource-Policy: same-origin`.
+- **Case reports:** `/api/reports/case_N` returns the decision record without private engine fields, keys or local
+  paths (tested).
+- **Search and filters:** inputs are length-limited, the sort keys come from an allow-list, and dates are
+  validated. All SQL is parameterized.

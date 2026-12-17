@@ -1,105 +1,197 @@
 # CampaignIQ
 
-A campaign decision workspace built on an existing, tested decision engine (`campaign_agent`). The app adds an
-API, storage, background jobs, a human review queue and a web interface. It contains **no decision
-logic of its own**: every allocation, metric, statistic, verdict and compliance state comes from the engine's
-functions, and a test checks that each API result equals a direct engine call.
+A campaign decision dashboard built on an existing, tested decision engine (`campaign_agent`). CampaignIQ adds
+an API, an application database, background jobs, a human review queue and a seven-page web interface. It
+contains **no decision logic of its own**. Every allocation, metric, statistic, verdict and compliance state
+comes from the engine's functions, and a test checks that each API result equals a direct engine call.
 
-Status: built and tested locally on synthetic demo data. **Not deployed and not published**: no remote, no public
-URL. Live mode was tested with a handful of real free-tier calls; the container image and the CI workflow have
-not been run yet (see
-[docs/deployment.md](docs/deployment.md)).
+**Status.** Built and tested locally on synthetic demo data. **Not deployed and not published**: there is no
+remote and no public URL. Demo mode needs no API key. Live model calls are off by default and protected by an
+admin token.
 
-![Executive overview (synthetic demo data)](docs/screenshots/overview-light.png)
+![Overview at 1440×900 (synthetic demo data)](docs/screenshots/overview-1440x900-light.png)
 
-More screenshots are in [docs/screenshots](docs/screenshots). Docs: [architecture](docs/architecture.md),
-[security](docs/security.md), [deployment](docs/deployment.md), [testing](docs/testing.md).
+| | |
+|---|---|
+| ![Budget Optimizer](docs/screenshots/budget-optimizer-1440x900-light.png) | ![Experiments](docs/screenshots/experiments-1440x900-light.png) |
+| ![Compliance, dark theme](docs/screenshots/compliance-1440x900-dark.png) | ![Decision Audit, dark theme](docs/screenshots/decision-audit-1440x900-dark.png) |
 
-## Demo data
+All screenshots are real captures of the running app, made by `python e2e/screenshots.py` at 1920×1080,
+1440×900, 1280×800, 768×1024 and 390×844 ([docs/screenshots](docs/screenshots)).
 
-`demo_data/generate.py` writes a **synthetic** dataset in the engine's schema: three invented brands
-(Larkspur Coffee, Tidewell Mobile, Fernway Grocer), 24 requests, deliveries, outcome and guardrail reports,
-ad limits (caps, signed indivisible bookings, creative restrictions), A/B tests and video drop-off. No record
-comes from the HackerRank Orchestrate dataset. Output is seeded; `--check` proves it regenerates identically.
+## Pages
 
-The demo includes six hand-written compliance reviews, each labelled `demo_fixture` and **not model output**,
-that exercise the engine's safeguards: a verified block, a reversed quote, a disproved played window, a
-fabricated quote, an unsupported claim (sent to the human queue) and an altered quote. One request carries a
-prompt-injection sentence; the allocation is unaffected because money is decided by code.
+| Page | What it answers |
+|---|---|
+| **Overview** | Where is the money going? It shows the latest request per campaign; earlier requests overlap, so their budgets are not added up as spend. Experiment and compliance distributions, and what needs attention. |
+| **Campaigns** | Every campaign and every decision request, with search, filters, date range, sorting, pagination, a comparison of up to three campaigns, and CSV export. Each campaign has a workspace with its brief, markets, ads and requests. |
+| **Budget Optimizer** | What if the budget, the guardrail or the placements change? The engine re-plans. The guardrail can only be tightened (the server enforces this too). Shows original against scenario, the binding constraint for each amount, and projected-outcome intervals. Scenarios can be saved and compared. |
+| **Experiments** | Which A/B results can be trusted? Exact tests on settled counts, effect sizes with 95% intervals, and four readings kept separate: observed difference, significance, causal reading and funding. Also proposed follow-up tests. |
+| **Compliance** | Can a model's compliance claim hold money back? The claim's quote is matched to the source and its facts are checked against records. Shows the review queue and a review dialog that re-plans the request, plus the full decision history. |
+| **Decision Audit** | Why was this decided? An eight-step timeline (request, evidence, statistics, model review, compliance, allocation, validation, provenance), a reproduce button that re-runs the engine, and a sanitized JSON report. |
+| **System Analytics** | Live server figures (health, runs, model calls), kept apart from historical measurements of the competition run (tokens, cost, cache reuse, local evaluation, recorded test results). |
 
-## Run the backend
+There is also global search (Ctrl K), a collapsible sidebar, breadcrumbs, a demo/synthetic-data indicator, an API
+status dot, and light and dark themes. Every chart has a table view or a data table. Status is always shown with
+an icon and a label, never by colour alone.
+
+## Quick start (Windows)
+
+```powershell
+./start.ps1                # API on 127.0.0.1:8000, web interface on http://localhost:5173 (demo mode)
+./start.ps1 -Production    # build once and serve everything from http://127.0.0.1:8000
+```
+
+The script checks for Python and Node.js, generates the synthetic dataset if it is missing, runs `npm ci` on the
+first run, and sets demo mode explicitly.
+
+## Manual setup
 
 ```
 pip install -r ../hackerrank-orchestrate-december26/code/requirements.txt   # the engine's dependencies
 pip install -r backend/requirements.txt
 python demo_data/generate.py
-cd backend
-python -m uvicorn campaigniq_api.main:app --port 8000      # API docs: http://127.0.0.1:8000/api/docs
-python -m pytest -q                                        # 29 tests, no model calls
+cd backend && python -m uvicorn campaigniq_api.main:app --port 8000          # API docs: /api/docs
+cd frontend && npm ci && npm run dev                                          # http://localhost:5173
 ```
 
-## Run the web interface
+Needs Python 3.11 or later and Node.js 20 or later.
 
-Needs Node.js 20 or later. With the backend running on port 8000:
+On Linux or macOS the same steps work in a shell. For a single-port production build:
 
 ```
-cd frontend
-npm ci
-npm run dev          # http://localhost:5173, proxies /api to 127.0.0.1:8000
-npm run typecheck
-npm run build        # static files in frontend/dist
+cd frontend && npm ci && npm run build && cd ..
+export CAMPAIGNIQ_STATIC_DIR=frontend/dist CAMPAIGNIQ_MODE=demo
+cd backend && python -m uvicorn campaigniq_api.main:app --host 127.0.0.1 --port 8000
 ```
 
-Pages: Executive Overview, Campaign Explorer (with a page per campaign), Budget Optimization Studio (what-if
-plans from the same engine; nothing is saved), A/B Testing Intelligence, Creative Compliance Center (with the
-human review queue), Evidence & Decision Audit (with a background re-run that checks the stored plan is
-reproduced), System Analytics (health, run history, usage, CSV and JSON exports). Every chart has a table view;
-light and dark themes; the interface only displays engine output and computes no figures of its own.
+Docker is optional (a `Dockerfile` is provided; it has not been built, see [docs/deployment.md](docs/deployment.md)).
+
+## How a decision is made
+
+1. **Evidence.** For one request, the engine reads only records reported on or before the request's evidence
+   cutoff: deliveries, settled outcomes, guardrail reports, ad limits, A/B tests and video drop-off.
+2. **Statistics.** A/B arms are compared with an exact conditional binomial test on outcomes per dollar
+   (α = 0.05). A test runs only when each arm has at least 10 settled outcomes and 30 guardrail observations.
+   Guardrail rates get Wilson 95% intervals and a Fisher exact test. Each comparison reports four separate
+   readings: the observed difference, statistical significance, a causal reading (supported only for randomized
+   arms where nothing but the creative changed), and the funding consequence.
+3. **Allocation.** Code, not a model, funds placements in order of the primary metric. A placement must be
+   eligible, meet the guardrail limit and respect market caps, ad limits and indivisible signed bookings. Budget
+   that cannot be placed under these rules stays unallocated, and every step is written to an allocation trace.
+4. **Model review.** A language model writes the rationale and may claim compliance violations. A claim must
+   quote its source requirement verbatim, and its facts are checked against records the model did not write.
+   Only verified claims block money; uncertain ones wait for a person. Numbers in the text are checked against
+   the computed figures.
+5. **Validation.** A verifier checks the budget identity, caps, limits, eligibility and every cited number before
+   a decision is accepted.
+
+The Budget Optimizer re-runs steps 3 to 5 with the user's changes. It can only make the rules stricter.
+
+## Verified results
+
+- Dashboard: 47 API, 17 unit and 25 browser tests pass (`docs/test-results.json`).
+- Competition engine, re-checked after this work from a clean copy:
+  - 110/110 engine tests;
+  - 500 rows reproduced offline, with `output.csv` byte-identical;
+  - 37/37 sample allocations;
+  - local evaluator 500 PASS (a self-check, **not** an official score);
+  - independent checker with 0 violations;
+  - SHA-256 of `output.csv`, `code.zip` and `chat_transcript.zip` unchanged.
+
+## Known limitations
+
+- **Not tested in practice:** nothing is deployed; the container image and the CI workflow have never run; the
+  browser tests use Chromium only.
+- **Live mode:** live analysis is available only through the protected API (admin token) and has no screen in
+  the interface. It was tested manually with six real calls.
+- **Compliance checks:** the record check matches words and recorded facts. It cannot judge meaning, so uncertain
+  claims rely on a person.
+- **Demo data:** the synthetic dataset has no media files, so media previews are only exercised for their refusal
+  and path rules. It also has no proposed tests or creative recommendations, so those panels show empty states.
+- **Saving scenarios and reviews:** saving from another machine needs the admin token. There are no user accounts.
+
+## Demo data
+
+`demo_data/generate.py` writes a **synthetic** dataset in the engine's schema:
+- three invented brands (Larkspur Coffee, Tidewell Mobile, Fernway Grocer);
+- 24 decision requests;
+- deliveries, outcome and guardrail reports, ad limits, 12 A/B tests and video drop-off.
+
+No record comes from the HackerRank Orchestrate dataset. Output is seeded, and `--check` proves it regenerates
+identically.
+
+Six hand-written compliance reviews, each labelled `demo_fixture` and **not model output**, exercise the engine's
+safeguards. One request carries a prompt-injection sentence; the allocation is unaffected because code decides
+the money.
 
 ## Modes
 
-- **demo** (default): synthetic data, model keys blanked before the engine loads, zero model calls.
-- **live**: allows `POST /api/analysis` with `"mode": "live"` (one model review per case). Needs
-  `GEMINI_API_KEY` and `CAMPAIGNIQ_ADMIN_TOKEN` in the backend's environment, a dataset with worked examples,
-  and the `X-Admin-Token` header; capped by `CAMPAIGNIQ_MAX_LIVE_CASES_PER_DAY`. Tested on three competition
-  cases with six real free-tier calls; that test found and fixed a bug (see [docs/live-test.md](docs/live-test.md)).
+- **demo** (default): synthetic data; model keys are blanked before the engine loads; zero model calls.
+- **live**: `POST /api/analysis` with `"mode": "live"` runs one model review per case. It needs
+  `GEMINI_API_KEY` and `CAMPAIGNIQ_ADMIN_TOKEN` in the backend's environment and the `X-Admin-Token` header,
+  and is capped per day. See [docs/live-test.md](docs/live-test.md).
 
 ## API
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | /api/health | status, mode, live availability, dataset and engine fingerprints |
-| GET | /api/overview | portfolio totals for the current run |
-| GET | /api/campaigns, /api/campaigns/{id} | campaigns with brief, ads and cases (paginated, `q` filter) |
-| GET | /api/cases | requests with their plans (paginated; `campaign_id`, `status` filters) |
-| POST | /api/analysis | queue an engine (or live) analysis of one case; returns a job id |
-| GET | /api/analysis/{job_id} | job status and result |
-| POST | /api/simulate | what-if plan: budget, guardrail limit, excluded pairs; nothing is saved |
-| GET | /api/experiments | A/B comparisons with statistics and the four-part interpretation |
-| GET | /api/compliance | compliance blocks, verification states, human queue and decision history |
-| GET | /api/evidence/{case_id} | full evidence, trace and provenance for one case |
-| POST | /api/reviews/{block_id} | human decision (uphold / overturn) on an accepted block; re-plans |
-| GET | /api/runs | run history with fingerprints |
-| GET | /api/usage | model calls (zero in demo mode) |
-| GET | /api/reports/{run_id} | run export, `format=json` or `csv` (the engine's output columns) |
+| GET | /api/overview | latest-request and all-request totals, experiment and compliance counts, attention list |
+| GET | /api/campaigns, /api/campaigns/{id} | campaigns (`q`, `objective`, `status`, `decided_from`/`to`, `sort`, `order`) and one campaign |
+| GET | /api/cases, /api/cases/{id} | decision requests (filters, sorting, pagination) and one request in detail |
+| POST | /api/simulate | scenario plan: budget, tighter guardrail, excluded placements; not stored |
+| GET, POST | /api/scenarios | saved scenarios for a request; saving recomputes the plan on the server |
+| GET | /api/search | campaigns, requests, experiments and claims (up to 8 each) |
+| GET | /api/experiments | A/B comparisons with statistics, engine thresholds, proposed tests |
+| GET | /api/compliance | claims, verification states, queue, history, creative recommendations |
+| GET | /api/evidence/{case_id} | full evidence, trace and provenance for one request |
+| POST | /api/reviews/{block_id} | human decision (uphold or overturn) on an accepted claim; re-plans |
+| POST, GET | /api/analysis, /api/analysis/{job_id} | background engine (or live) analysis of one request |
+| GET | /api/media/{ad_id}[/{index}] | ad media listing; file previews only when `CAMPAIGNIQ_SERVE_MEDIA=1` (off by default) |
+| GET | /api/runs, /api/usage | run history; live usage and historical competition measurements |
+| GET | /api/reports/{run_id or case_id} | run export (JSON or the engine's CSV columns), or a sanitized case report |
 
-Security: strict ID patterns, 16 KB body limit, POST rate limit, security headers and a content security policy,
-CORS limited to the local frontend, generic error messages with request IDs, and an admin token for live calls
-and for review decisions from other machines or through a proxy. Details and known limits:
-[docs/security.md](docs/security.md).
+Security measures:
+- strict ID patterns, a 16 KB body limit and a POST rate limit;
+- security headers, a content security policy and CORS restricted to configured origins;
+- generic errors that carry request IDs;
+- an admin token for live calls, and for reviews and saved scenarios from other machines.
+
+See [docs/security.md](docs/security.md).
 
 ## Tests
 
-```
-cd backend && python -m pytest -q                 # 29 API tests
-cd frontend && npm run build && cd ..
-pip install -r e2e/requirements.txt && python -m playwright install chromium
-python -m pytest e2e -q                           # 20 browser tests on the production build
-python e2e/screenshots.py                         # refresh docs/screenshots from the running app
-```
+| Suite | Command | Result (recorded in `docs/test-results.json`) |
+|---|---|---|
+| API | `cd backend && python -m pytest -q tests` | 47 passed |
+| Frontend units | `cd frontend && npm test` | 17 passed |
+| Browser (Chromium) | `python -m pytest e2e -q` after `npm run build` | 25 passed |
+
+`python scripts/record_test_results.py` runs all three suites and records the real counts, which System
+Analytics then shows. The engine's own local evaluator is a self-check written for this project; **its PASS count
+is not the official competition score**.
+
+## Deploying the frontend separately
+
+The frontend is a static Vite build. `frontend/vercel.json` adds the single-page-app fallback. To host the
+interface apart from the API:
+- set `VITE_API_BASE` to the API's origin at build time;
+- add the frontend origin to `CAMPAIGNIQ_CORS_ORIGINS` on the API.
+
+Nothing has been deployed; see [docs/deployment.md](docs/deployment.md).
+
+## Documentation
+
+- [Architecture](docs/architecture.md), [security](docs/security.md), [deployment](docs/deployment.md),
+  [testing](docs/testing.md)
+- Academic set: [abstract](docs/academic/abstract.md), [SRS](docs/academic/srs.md),
+  [diagrams (ER and sequence)](docs/academic/diagrams.md), [modules](docs/academic/modules.md),
+  [testing report](docs/academic/testing-report.md), [user manual](docs/academic/user-manual.md),
+  [demo script](docs/academic/demo-script.md), [resume description](docs/academic/resume.md)
 
 ## Engine location
 
 The backend imports the engine from `CAMPAIGNIQ_ENGINE_DIR` (default `../hackerrank-orchestrate-december26/code`).
-That engine is a competition submission; it is referenced, not copied, and this repository must not be
+That engine is a competition submission. It is referenced, not copied, and this repository must not be
 published until its publication rights are confirmed.

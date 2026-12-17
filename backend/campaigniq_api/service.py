@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import threading
 import time
 from collections import Counter, defaultdict
@@ -67,12 +68,21 @@ class Service:
             brief = self.engine.store.brief(cid)
             title = brief["text"].splitlines()[0].lstrip("# ").strip() if brief else cid
             s = summarize({r["case_id"]: r for r in rs})
+            scopes = [sc for r in rs for sc in r["evidence"]["scopes"] or []]
+            latest = max(rs, key=lambda r: (r["as_of"], int(r["case_id"].split("_")[1])))
+            rows = [case_row(r) for r in rs]
             out.append({"campaign_id": cid, "brand": brand, "title": title, "objective": rs[0]["objective"],
                         "success_event": rs[0]["success_event"], "secondary_rule": rs[0]["secondary_rule"],
                         "cases": len(rs), "ads": sum(1 for a in ads if a["ad_source"] == "campaign"),
                         "peer_ads": sum(1 for a in ads if a["ad_source"] == "peer"), **{k: s[k] for k in (
                             "budget_usd", "allocated_usd", "unallocated_usd", "funded_pairs", "test_verdicts",
-                            "compliance_states")}})
+                            "compliance_states")},
+                        "markets": sorted({sc["market"] for sc in scopes if sc.get("market")}),
+                        "placements": sorted({sc["placement"] for sc in scopes if sc.get("placement")}),
+                        "first_decision": min(r["as_of"] for r in rs), "last_decision": max(r["as_of"] for r in rs),
+                        "latest_case_id": latest["case_id"], "latest": case_row(latest),
+                        "needs_review": sum(1 for x in rows if x["needs_review"]),
+                        "status": campaign_status(rows, case_row(latest))})
         return out
 
     def campaign(self, campaign_id: str) -> dict | None:
@@ -95,6 +105,47 @@ class Service:
             rows = [r for r in rows if r["needs_review"]]
         return sorted(rows, key=lambda r: int(r["case_id"].split("_")[1]))
 
+    def case(self, case_id: str) -> dict | None:
+        r = self.results().get(case_id)
+        if r is None:
+            return None
+        ev = r["evidence"]
+        return {**case_row(r), "question": r["question"], "decision_deadline": r["decision_deadline"],
+                "success_event": r["success_event"], "secondary_rule": r["secondary_rule"],
+                "rationale": r["output"]["rationale"], "scopes": ev["scopes"], "ad_limits": ev["ad_limits"],
+                "pairs_eligible": ev["pairs_eligible"], "pairs_ineligible": ev["pairs_ineligible_context"],
+                "ads": ev["ads"], "creative_recommendations": r["output"]["creative_recommendations"],
+                "comparisons": r["output"]["comparisons"], "uncertainty": r["uncertainty"],
+                "allocation_trace": r["allocation_trace"], "review_source": r["review_source"],
+                "compliance": [b for b in self.compliance()["blocks"] if b["case_id"] == case_id]}
+
+    def overview(self) -> dict:
+        """Portfolio figures. Decision requests overlap (several requests can concern the same campaign and week), so
+        money is reported two ways: the latest request per campaign (non-overlapping) and the sum over all requests."""
+        camps = self.campaigns()
+        latest = [c["latest"] for c in camps]
+        lb = sum(x["budget_usd"] for x in latest)
+        la = sum(x["allocated_usd"] for x in latest)
+        rows = self.cases()
+        comp = self.compliance()
+        verdicts = Counter(e["statistics"].get("verdict") for e in self.experiments())
+        attention = [{"campaign_id": c["campaign_id"], "brand": c["brand"], "reasons": reasons}
+                     for c in camps if (reasons := attention_reasons(c))]
+        recent = sorted(rows, key=lambda r: (r["as_of"], int(r["case_id"].split("_")[1])), reverse=True)[:8]
+        return {"unique_campaigns": len(camps), "decision_requests": len(rows),
+                "latest_requests": {"budget_usd": _money(lb), "allocated_usd": _money(la),
+                                    "unallocated_usd": _money(lb - la), "utilization": round(la / lb, 4) if lb else None},
+                "all_requests": {k: self.results_summary()[k] for k in ("budget_usd", "allocated_usd", "unallocated_usd",
+                                                                         "allocated_share", "funded_pairs", "unfunded_cases")},
+                "experiments": {"unique": sum(verdicts.values()), "verdicts": dict(verdicts)},
+                "compliance": {"blocks": len(comp["blocks"]), "states": comp["states"], "awaiting_review": len(comp["queue"]),
+                               "blocking_funding": sum(1 for b in comp["blocks"] if b["blocks_funding"])},
+                "validation": dict(Counter(r["validation"] for r in rows)),
+                "campaigns": camps, "attention": attention, "recent": recent}
+
+    def results_summary(self) -> dict:
+        return summarize(self.results())
+
     def experiments(self, verdict: str | None = None) -> list[dict]:
         seen, out = set(), []
         for r in sorted(self.results().values(), key=lambda r: r["case_id"]):
@@ -110,6 +161,20 @@ class Service:
                             "secondary_rule": r["secondary_rule"], "reported_on": t.get("reported_on"),
                             "held_fixed_note": t.get("held_fixed_note"), "arms": t["arms"], "statistics": st})
         return out
+
+    def proposed_tests(self) -> list[dict]:
+        """Follow-up tests the decisions propose, with the engine's cost and deadline checks."""
+        out = []
+        for r in sorted(self.results().values(), key=lambda r: int(r["case_id"].split("_")[1])):
+            for c in r["output"]["comparisons"] or []:
+                if c.get("status") != "analyzed":
+                    out.append({"case_id": r["case_id"], "campaign_id": r["campaign_id"], **c})
+        return out
+
+    def creative_recommendations(self) -> list[dict]:
+        return [{"case_id": r["case_id"], "campaign_id": r["campaign_id"], **c}
+                for r in sorted(self.results().values(), key=lambda r: int(r["case_id"].split("_")[1]))
+                for c in r["output"]["creative_recommendations"] or []]
 
     def compliance(self) -> dict:
         decisions = self.store.latest_decisions()
@@ -154,13 +219,49 @@ class Service:
         bad = [list(p) for p in exclude if tuple(p) not in known]
         if bad:
             raise ValueError(f"not an eligible pair of {case_id}: {bad}")
+        limit = self.engine.request(case_id).secondary_limit_pct
+        # A what-if may tighten the client's guardrail, never loosen it.
+        if secondary_limit_pct is not None and limit is not None and secondary_limit_pct > float(limit):
+            raise ValueError(f"the guardrail limit can only be tightened: the brief allows at most {float(limit):g}%")
         scen = self.engine.analyze(case_id, budget_usd=budget_usd, secondary_limit_pct=secondary_limit_pct,
                                    exclude=set(map(tuple, exclude)) or None, overturned=self.overturned())
-        return {"case_id": case_id, "overrides": scen["overrides"],
+        return {"case_id": case_id, "overrides": scen["overrides"], "guardrail_limit_pct": limit,
                 "baseline": _plan_view(base), "scenario": _plan_view(scen),
                 "changed": _plan_view(base)["allocations"] != _plan_view(scen)["allocations"],
+                "baseline_detail": _plan_detail(base), "scenario_detail": _plan_detail(scen),
                 "scenario_rationale": scen["output"]["rationale"],
-                "validation": scen["validation"], "note": "What-if plan from the same engine; nothing is saved or booked."}
+                "validation": scen["validation"],
+                "note": "What-if plan from the same engine. Projections are estimates; nothing is booked."}
+
+    def save_scenario(self, case_id: str, name: str, budget_usd: float | None, secondary_limit_pct: float | None,
+                      exclude: list[tuple[str, str]], author: str) -> dict:
+        """The plan is recomputed here from the inputs; a client never supplies the stored result."""
+        result = self.simulate(case_id, budget_usd, secondary_limit_pct, exclude)
+        inputs = {"budget_usd": budget_usd, "secondary_limit_pct": secondary_limit_pct,
+                  "exclude_pairs": [list(p) for p in exclude]}
+        return self.store.add_scenario(case_id, name, inputs, result, author)
+
+    def case_report(self, case_id: str) -> dict | None:
+        """Sanitized decision report: the auditable record of one request, without internal engine fields."""
+        r = self.results().get(case_id)
+        if r is None:
+            return None
+        return {"report": "CampaignIQ decision report", "case_id": case_id, "campaign_id": r["campaign_id"],
+                "question": r["question"], "as_of": r["as_of"], "decision_deadline": r["decision_deadline"],
+                "objective": r["objective"], "secondary_rule": r["secondary_rule"], "budget_usd": r["budget_usd"],
+                "allocations": r["output"]["allocations"],
+                "unallocated_budget_usd": r["output"]["unallocated_budget_usd"],
+                "rationale": r["output"]["rationale"], "evidence_refs": r["output"]["evidence_refs"],
+                "comparisons": r["output"]["comparisons"], "creative_recommendations": r["output"]["creative_recommendations"],
+                "uncertainty": r["uncertainty"], "allocation_trace": r["allocation_trace"], "tool_calls": r["tool_calls"],
+                "compliance": [{k: b[k] for k in ("block_id", "requirement_source", "requirement_quote",
+                                                  "requirement_status", "violation_state", "routing", "blocks_funding",
+                                                  "rejection_reason")}
+                               for b in self.compliance()["blocks"] if b["case_id"] == case_id],
+                "validation": r["validation"], "review_source": r["review_source"],
+                "provenance": {"run_id": self.current_run_id, "dataset_hash": self.engine.dataset_hash,
+                               "engine_hash": self.engine.engine_hash,
+                               "synthetic_demo_data": self.engine.is_demo_dataset}}
 
     # ----------------------------------------------------------------- reviews
     def decide(self, bid: str, decision: str, note: str, reviewer: str) -> dict:
@@ -183,6 +284,65 @@ def _plan_view(r: dict) -> dict:
     return {"allocations": sorted(([a["ad_variant_id"], a["scope"]["scope_id"], a["allocation_usd"]]
                                    for a in r["output"]["allocations"]), key=lambda x: (x[0], x[1])),
             "unallocated_budget_usd": _money(r["output"]["unallocated_budget_usd"]), "budget_usd": r["budget_usd"]}
+
+
+_BOUND = re.compile(r"^(ad_\d+)@(scope_\d+): (.*)$")
+
+
+def _plan_detail(r: dict) -> dict:
+    """Per-pair view of one plan: amount, projected outcomes and the constraint that stopped it (from the engine's trace)."""
+    proj = {(f["ad_variant_id"], f["scope_id"]): f for f in r["uncertainty"].get("funded") or []}
+    steps = {}
+    for line in r["allocation_trace"]:
+        m = _BOUND.match(line)
+        if m:
+            steps[(m.group(1), m.group(2))] = m.group(3)
+    caps = {s["id"]: s.get("scope_cap_usd") for s in r["evidence"]["scopes"] or []}
+    limits = {(a["ad"], a["scope"]): a.get("max_spend_usd") for a in r["evidence"]["ad_limits"] or []}
+    alloc = {(a["ad_variant_id"], a["scope"]["scope_id"]): a["allocation_usd"] for a in r["output"]["allocations"]}
+    pairs = []
+    for p in r["evidence"]["pairs_eligible"]:
+        key = (p["ad"], p["scope"])
+        step = steps.get(key, "")
+        bound = re.search(r"bound by (\w+)", step)
+        f = proj.get(key) or {}
+        pairs.append({"ad": p["ad"], "scope": p["scope"], "allocation_usd": alloc.get(key, 0),
+                      "fundable": bool(p.get("fundable")), "cost_per_outcome": (p.get("primary") or {}).get("cost_per_outcome"),
+                      "secondary_pct": p.get("secondary_pct"), "meets_limit": p.get("meets_limit"),
+                      "scope_cap_usd": caps.get(p["scope"]), "ad_limit_usd": limits.get(key),
+                      "binding": bound.group(1) if bound else None, "step": step,
+                      "projected": f.get("projected_outcomes"), "cost_per_outcome_95": f.get("cost_per_outcome_95")})
+    return {"pairs": pairs, "projected_total": r["uncertainty"].get("projected_outcomes_total"),
+            "ranking": r["uncertainty"].get("ranking"), "assumption": r["uncertainty"].get("assumption"),
+            "booking_mode": r["booking_mode"], "held_note": [n for n in r["assembler_notes"] if "hold" in n.lower()]}
+
+
+def campaign_status(rows: list[dict], latest: dict) -> str:
+    """A pending compliance review on any request needs action, so it wins; otherwise the status describes the
+    latest request, the same one the list's amounts show."""
+    if any(x["needs_review"] for x in rows):
+        return "review"
+    if latest["validation"] != "passed":
+        return "repaired"
+    if not latest["allocations"]:
+        return "unfunded"
+    if latest["unallocated_usd"] > 0:
+        return "held_back"
+    return "allocated"
+
+
+def attention_reasons(c: dict) -> list[str]:
+    out = []
+    if c["needs_review"]:
+        out.append(f"{c['needs_review']} request{'s' if c['needs_review'] > 1 else ''} waiting for compliance review")
+    lt = c["latest"]
+    if not lt["allocations"]:
+        out.append(f"latest request ({lt['case_id']}) funds nothing")
+    elif lt["budget_usd"] and lt["unallocated_usd"] / lt["budget_usd"] >= 0.25:
+        out.append(f"latest request holds back {lt['unallocated_usd'] / lt['budget_usd']:.0%} of its budget")
+    if c["status"] == "repaired":
+        out.append("a model review was rejected and the plan rebuilt from code")
+    return out
 
 
 def _block_view(r: dict, b: dict, decision: dict | None) -> dict:

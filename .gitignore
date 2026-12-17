@@ -7,6 +7,26 @@ __pycache__/
 .env
 .env.*
 !.env.example
-# frontend build output (stage 3)
+# frontend build output and caches
 node_modules/
 frontend/dist/
+*.tsbuildinfo
+coverage/
+.vercel/
+# test and tool output
+test-results/
+playwright-report/
+*.log
+# local editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+# never commit competition material, transcripts or generated submissions here
+*.zip
+chat_transcript*
+submission*/
+competition_data/
+# private application databases outside var/
+campaigniq.db
+*.db-journal

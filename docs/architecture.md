@@ -7,9 +7,10 @@ and a web interface. **It has no decision logic of its own.**
 ```
  Browser (React)  ──/api──▶  FastAPI (backend/campaigniq_api)  ──imports──▶  campaign_agent (engine, unchanged)
    displays only              main.py     routes, validation, security          build_pack → assemble → check_row
-                              service.py  read models, re-plans, what-ifs        validate_review, uncertainty.report
+                              service.py  read models, re-plans, scenarios        validate_review, uncertainty.report
                               engine.py   one adapter around the engine
-                              store.py    SQLite: runs, results, jobs, reviews, usage
+                              history.py  reads the engine's evaluation files (historical figures)
+                              store.py    app SQLite: runs, results, jobs, reviews, usage, scenarios
                                    │
                                    └──reads──▶ dataset (demo_data/dataset: synthetic, same schema as the engine's)
 ```
@@ -23,7 +24,9 @@ and a web interface. **It has no decision logic of its own.**
 | Compliance checks (quote status, violation state) and repair or quarantine | engine (`validate_review`, `assemble`) |
 | Output validation | engine (`check_row`) |
 | Projected outcomes | engine (`uncertainty.report`) |
-| Totals on the overview (sums of the rows above) | backend `service.summarize` (addition only) |
+| Totals on the overview (sums of the rows above) | backend `service.summarize` (addition only). The headline uses the latest request per campaign, because a campaign's requests overlap in time and their budgets are not additive spend. |
+| Per-placement detail in a scenario (binding constraint, step) | parsed from the engine's own allocation trace, not recomputed |
+| Historical usage, cost and evaluation figures | read from the engine's `evaluation/` files by `history.py`; never measured by this server |
 | Anything shown in the browser | nothing: the web interface formats numbers and never derives new ones |
 
 A backend test runs every case through the API and directly through the engine and requires identical output.
@@ -40,7 +43,10 @@ and a test checks that none appear.
   - Every decision is kept; the latest one per block applies.
   - The response shows the plan before and after.
 - **What-if simulations** call the same engine with overrides (budget, guardrail limit, excluded
-  placements). Excluded placements must be ones the engine found eligible. Simulations are never stored.
+  placements). Excluded placements must be ones the engine found eligible. The guardrail limit can only be
+  tightened: a looser value is refused with 422, so no input from the browser can weaken a mandatory rule.
+  Simulations are not stored. A user can **save a scenario**: the server recomputes the plan and stores the
+  inputs and result in the `scenarios` table. The browser never sends a result to be stored.
 - **Background analysis jobs** run on a pool of two threads. Jobs still unfinished when the server stops are
   marked failed at the next start, never left "running".
 
@@ -70,3 +76,14 @@ in the shadcn/ui style, using class-variance-authority, clsx and tailwind-merge;
 - Each page is a separate code chunk. The chart library loads only on pages with charts.
 - Every chart has a table view, and status is always shown with an icon and a label, never by color alone.
 - Light and dark themes have their own color values.
+
+Pages (React Router, one lazy chunk each): Overview, Campaigns (with a workspace per campaign), Budget Optimizer,
+Experiments, Compliance, Decision Audit and System Analytics. Server state goes through TanStack Query, with a
+30-second freshness window, no retry on 4xx, and invalidation after a review or a saved scenario. Filters and the
+selected request are kept in the URL, so a view can be bookmarked or shared.
+
+Design system: an Inter variable font with tabular numerals, a 4/8 px spacing scale, 6–8 px radii, hairline
+borders instead of shadows, navy #0F172A with a single indigo accent #4F46E5, and reserved status colours
+(#15803D positive, #B45309 warning, #B91C1C negative) that always come with an icon and a label.
+
+Diagrams (entity-relationship and sequence) are in [academic/diagrams.md](academic/diagrams.md).

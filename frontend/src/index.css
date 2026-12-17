@@ -1,82 +1,106 @@
 @import "tailwindcss";
 
-/* Dark mode follows the data-theme attribute on <html> (set from the OS setting, overridable in the header). */
+/* Dark mode follows the data-theme attribute on <html> (OS setting by default, overridable in the top bar). */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
-/* Design tokens. Chart colors come from the data-viz reference palette (validated in both modes);
-   status colors are reserved for state and always ship with an icon and a label. */
+/*
+ * CampaignIQ tokens.
+ * Neutrals are slate; one accent (indigo) marks the active place, the primary action and the series the user is
+ * acting on. Status colours mean state only and always come with an icon and a word.
+ * Chart series: indigo for the plan being examined, slate for the reference it is compared with.
+ */
 :root {
   color-scheme: light;
-  --page: #f6f7f9;
+  --navy: #0f172a;
+  --page: #f8fafc;
   --surface: #ffffff;
-  --surface-2: #f2f4f7;
-  --ink: #191919;
-  --ink-2: #5f6670;
-  --ink-3: #8a9099;
-  --line: #e4e7ec;
-  --grid: #e7e7e7;
-  --axis: #c2c2c2;
-  --accent: #1b64be;
+  --surface-2: #f1f5f9;
+  --surface-3: #e2e8f0;
+  --ink: #0f172a;
+  --ink-2: #475569;
+  --ink-3: #64748b;
+  --line: #e2e8f0;
+  --line-strong: #cbd5e1;
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: #eef2ff;
   --accent-ink: #ffffff;
-  --series-1: #257de0;
-  --series-2: #f47230;
-  --track: #e3e6ea;
-  --good: #0aac23;
-  --good-ink: #006c10;
-  --warning: #fbb315;
-  --warning-ink: #8a5a00;
-  --serious: #f18a59;
-  --serious-ink: #9a3d12;
-  --critical: #dc3c3d;
-  --critical-ink: #b42324;
-  --neutral-ink: #5f6670;
-  --focus: #1b64be;
+  --positive: #15803d;
+  --positive-soft: #f0fdf4;
+  --warning: #b45309;
+  --warning-soft: #fffbeb;
+  --negative: #b91c1c;
+  --negative-soft: #fef2f2;
+  --series-1: #4f46e5;
+  --series-2: #7c8ba1; /* context gray: passes CVD, normal-vision and 3:1 contrast checks */
+  --track: #e2e8f0;
+  --grid: #e2e8f0;
+  --axis: #cbd5e1;
+  --focus: #4f46e5;
+  --shadow-pop: 0 8px 24px -6px rgb(15 23 42 / 0.18), 0 2px 6px -2px rgb(15 23 42 / 0.08);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --page: #0b0b0b;
-  --surface: #191919;
-  --surface-2: #222324;
-  --ink: #efefef;
-  --ink-2: #a3a8ae;
-  --ink-3: #7d8288;
-  --line: #2f3133;
-  --grid: #303030;
-  --axis: #474747;
-  --accent: #519ced;
-  --accent-ink: #0b0b0b;
-  --series-1: #338ced;
-  --series-2: #e76624;
-  --track: #333537;
-  --good: #0aac23;
-  --good-ink: #53c556;
-  --warning: #fbb315;
-  --warning-ink: #fbc54a;
-  --serious: #f18a59;
-  --serious-ink: #f5a47c;
-  --critical: #dc3c3d;
-  --critical-ink: #f07a7b;
-  --neutral-ink: #a3a8ae;
-  --focus: #6aabf1;
+  --navy: #020617;
+  --page: #0b1120;
+  --surface: #0f172a;
+  --surface-2: #162036;
+  --surface-3: #1e293b;
+  --ink: #e2e8f0;
+  --ink-2: #a7b3c4;
+  --ink-3: #8391a7;
+  --line: #1e293b;
+  --line-strong: #334155;
+  --accent: #818cf8;
+  --accent-hover: #a5b4fc;
+  --accent-soft: #1e1b4b;
+  --accent-ink: #0b1120;
+  --positive: #4ade80;
+  --positive-soft: #052e16;
+  --warning: #fbbf24;
+  --warning-soft: #2b1a05;
+  --negative: #f87171;
+  --negative-soft: #2c0b0b;
+  --series-1: #818cf8;
+  --series-2: #64748b;
+  --track: #1e293b;
+  --grid: #1e293b;
+  --axis: #334155;
+  --focus: #a5b4fc;
+  --shadow-pop: 0 8px 24px -6px rgb(0 0 0 / 0.6);
 }
 
 @theme inline {
+  --color-navy: var(--navy);
   --color-page: var(--page);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
   --color-ink: var(--ink);
   --color-ink-2: var(--ink-2);
   --color-ink-3: var(--ink-3);
   --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
   --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
   --color-accent-ink: var(--accent-ink);
-  --color-good: var(--good-ink);
-  --color-warning: var(--warning-ink);
-  --color-serious: var(--serious-ink);
-  --color-critical: var(--critical-ink);
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+  --color-positive: var(--positive);
+  --color-positive-soft: var(--positive-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-negative: var(--negative);
+  --color-negative-soft: var(--negative-soft);
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+  --radius-sm: 3px;
+  --radius: 5px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --shadow-pop: var(--shadow-pop);
 }
 
 html, body, #root { height: 100%; }
@@ -85,15 +109,22 @@ body {
   background: var(--page);
   color: var(--ink);
   font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.45;
+  font-feature-settings: "cv11", "ss01";
   -webkit-font-smoothing: antialiased;
 }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
 .tabular { font-variant-numeric: tabular-nums; }
+::selection { background: var(--accent-soft); }
+/* Grid items may shrink below their content's width, so a wide table scrolls inside its panel, not the page. */
+:where(.grid) > * { min-width: 0; }
 
-/* Recharts chrome: recessive hairlines, secondary ink for ticks. */
+/* Recharts chrome: hairline grid, recessive axes, secondary ink for ticks. */
 .recharts-cartesian-grid line { stroke: var(--grid); }
 .recharts-cartesian-axis-line, .recharts-cartesian-axis-tick-line { stroke: var(--axis); }
-.recharts-cartesian-axis-tick-value { fill: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.recharts-cartesian-axis-tick-value { fill: var(--ink-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+.recharts-surface:focus, .recharts-wrapper:focus { outline: none; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

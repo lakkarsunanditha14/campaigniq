@@ -71,7 +71,11 @@ class Engine:
             sys.path.insert(0, str(cfg.engine_dir))
         from campaign_agent import assemble as _assemble, data as _data, evidence as _evidence  # noqa: PLC0415
         from campaign_agent import metrics as _metrics, uncertainty as _uncertainty, validation as _validation  # noqa: PLC0415
+        from campaign_agent import stats as _stats  # noqa: PLC0415
         self._A, self._E, self._M, self._U, self._V = _assemble, _evidence, _metrics, _uncertainty, _validation
+        # The statistical thresholds as the engine defines them, so no page restates them by hand.
+        self.thresholds = {"alpha": _stats.ALPHA, "min_outcomes_per_arm": _stats.MIN_OUTCOMES,
+                           "min_secondary_denominator": _stats.MIN_SECONDARY_DEN}
         self.columns = list(_assemble.COLUMNS)
         self.store = _data.DataStore(cfg.dataset_dir)
         self.requests = {r["case_id"]: r for r in self.store.load_requests()}

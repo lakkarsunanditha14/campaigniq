@@ -2,10 +2,13 @@
 
 CAMPAIGNIQ_ENGINE_DIR   folder that contains the decision engine's `campaign_agent` package
                         (default: ../hackerrank-orchestrate-december26/code next to this project)
-CAMPAIGNIQ_DATASET_DIR  dataset in the engine's schema (default: demo_data/dataset, the synthetic demo)
+CAMPAIGNIQ_DATASET_DIR  dataset in the engine's schema (default: the engine's own CAMPAIGN_DATASET_DIR if set,
+                        else demo_data/dataset, the synthetic demo)
 CAMPAIGNIQ_VAR_DIR      app state: SQLite database and engine cache (default: var/)
 CAMPAIGNIQ_MODE         "demo" (default: no model calls, synthetic data) or "live" (model review allowed)
 CAMPAIGNIQ_ADMIN_TOKEN  required for live analysis; if set, also required for human review decisions
+CAMPAIGNIQ_SERVE_MEDIA  "1" to serve the dataset's ad images and videos for preview (default off: competition media must
+                        not be redistributed, so only turn it on for private local demonstrations)
 CAMPAIGNIQ_CORS_ORIGINS comma-separated browser origins allowed to call the API (default: the Vite dev server)
 """
 from __future__ import annotations
@@ -26,11 +29,13 @@ def _path(name: str, default: Path) -> Path:
 class Config:
     engine_dir: Path = field(default_factory=lambda: _path(
         "CAMPAIGNIQ_ENGINE_DIR", PROJECT_ROOT.parent / "hackerrank-orchestrate-december26" / "code"))
-    dataset_dir: Path = field(default_factory=lambda: _path("CAMPAIGNIQ_DATASET_DIR", PROJECT_ROOT / "demo_data" / "dataset"))
+    dataset_dir: Path = field(default_factory=lambda: _path(
+        "CAMPAIGNIQ_DATASET_DIR", _path("CAMPAIGN_DATASET_DIR", PROJECT_ROOT / "demo_data" / "dataset")))
     var_dir: Path = field(default_factory=lambda: _path("CAMPAIGNIQ_VAR_DIR", PROJECT_ROOT / "var"))
     # Optional: serve the built web interface (frontend/dist) from this process. Off unless set.
     static_dir: Path | None = field(default_factory=lambda: _path("CAMPAIGNIQ_STATIC_DIR", Path("."))
                                     if os.getenv("CAMPAIGNIQ_STATIC_DIR", "").strip() else None)
+    serve_media: bool = field(default_factory=lambda: os.getenv("CAMPAIGNIQ_SERVE_MEDIA", "").strip() == "1")
     mode: str = field(default_factory=lambda: os.getenv("CAMPAIGNIQ_MODE", "demo").strip().lower())
     admin_token: str = field(default_factory=lambda: os.getenv("CAMPAIGNIQ_ADMIN_TOKEN", "").strip())
     cors_origins: tuple[str, ...] = field(default_factory=lambda: tuple(

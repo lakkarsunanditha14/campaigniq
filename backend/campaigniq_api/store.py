@@ -1,4 +1,5 @@
-"""SQLite persistence for runs, per-case results, background jobs, human review decisions and model usage.
+"""SQLite persistence for runs, per-case results, background jobs, human review decisions, saved scenarios and
+model usage.
 
 The dataset itself is never written. All statements use parameters; nothing from a request is formatted into SQL.
 """
@@ -29,6 +30,10 @@ CREATE TABLE IF NOT EXISTS reviews (
 CREATE TABLE IF NOT EXISTS usage (
     id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL, job_id TEXT, mode TEXT NOT NULL,
     model TEXT NOT NULL, calls INTEGER NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS scenarios (
+    id TEXT PRIMARY KEY, created_at TEXT NOT NULL, case_id TEXT NOT NULL, name TEXT NOT NULL,
+    inputs_json TEXT NOT NULL, result_json TEXT NOT NULL, author TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS scenarios_case ON scenarios(case_id, created_at);
 """
 
 
@@ -129,6 +134,24 @@ class Store:
             out[r["block_id"]] = r
         return out
 
+    # -------------------------------------------------------------- scenarios
+    def add_scenario(self, case_id: str, name: str, inputs: dict, result: dict, author: str) -> dict:
+        sid = "scn_" + uuid.uuid4().hex[:12]
+        self._w("INSERT INTO scenarios VALUES (?,?,?,?,?,?,?)",
+                (sid, now(), case_id, name, json.dumps(inputs), json.dumps(result, ensure_ascii=False), author))
+        return self.scenario(sid)  # type: ignore[return-value]
+
+    def scenario(self, sid: str) -> dict | None:
+        rows = self._q("SELECT * FROM scenarios WHERE id=?", (sid,))
+        return _scenario(rows[0]) if rows else None
+
+    def scenarios(self, case_id: str | None, limit: int, offset: int) -> tuple[list[dict], int]:
+        where, args = ("WHERE case_id=?", (case_id,)) if case_id else ("", ())
+        total = self._q(f"SELECT COUNT(*) n FROM scenarios {where}", args)[0]["n"]  # noqa: S608 (constant clause)
+        rows = self._q(f"SELECT * FROM scenarios {where} ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?",  # noqa: S608
+                       (*args, limit, offset))
+        return [_scenario(r) for r in rows], total
+
     # ------------------------------------------------------------------ usage
     def add_usage(self, job_id: str | None, mode: str, usage: dict) -> None:
         """`usage` is the engine's UsageLedger.to_dict(): {model: {calls, input_tokens, output_tokens, ...}}."""
@@ -146,4 +169,11 @@ class Store:
 def _run(r: sqlite3.Row) -> dict[str, Any]:
     d = dict(r)
     d["summary"] = json.loads(d.pop("summary_json"))
+    return d
+
+
+def _scenario(r: sqlite3.Row) -> dict[str, Any]:
+    d = dict(r)
+    d["inputs"] = json.loads(d.pop("inputs_json"))
+    d["result"] = json.loads(d.pop("result_json"))
     return d

@@ -1,0 +1,24 @@
+{
+  "recorded_at": "2026-12-17T09:11:21+00:00",
+  "suites": [
+    {
+      "name": "API (pytest)",
+      "command": "python -X utf8 -m pytest -q -p no:cacheprovider tests",
+      "passed": 47,
+      "failed": 0
+    },
+    {
+      "name": "Frontend units (Vitest)",
+      "command": "npm test",
+      "passed": 17,
+      "failed": 0
+    },
+    {
+      "name": "Browser (Playwright, Chromium)",
+      "command": "python -X utf8 -m pytest -q -p no:cacheprovider e2e",
+      "passed": 25,
+      "failed": 0
+    }
+  ],
+  "note": "Counts parsed from each runner's summary on the machine that ran this script; synthetic demo data."
+}

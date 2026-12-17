@@ -52,3 +52,11 @@ cd backend && python -m uvicorn campaigniq_api.main:app --host 127.0.0.1 --port 
 4. Put TLS and request limits at the proxy (see `security.md`, Known limits).
 5. Push the repository and set the CI variable `ENGINE_REPOSITORY` (see `.github/workflows/ci.yml`), so CI
    tests against the real engine.
+
+## Frontend on a static host (prepared, not deployed)
+
+`frontend/vercel.json` configures a Vite build with a single-page-app fallback and basic headers. The interface
+calls the API at the same origin unless `VITE_API_BASE` is set at build time. A separately hosted interface also
+needs its origin added to `CAMPAIGNIQ_CORS_ORIGINS` on the API. Review decisions and saved scenarios from
+another machine need the admin token, which only a trusted proxy should add. No hosting account was used, and no
+URL exists.

@@ -23,7 +23,9 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __version__
 from .config import CONFIG
+from .config import PROJECT_ROOT
 from .engine import Engine
+from .history import historical
 from .service import Service
 from .store import Store
 
@@ -31,10 +33,13 @@ log = logging.getLogger("campaigniq")
 
 CASE_ID = Annotated[str, Path(pattern=r"^case_\d{1,5}$")]
 CAMPAIGN_ID = Annotated[str, Path(pattern=r"^campaign_\d{1,5}$")]
-RUN_ID = Annotated[str, Path(pattern=r"^run_[0-9a-f]{12}$")]
+REPORT_ID = Annotated[str, Path(pattern=r"^(run_[0-9a-f]{12}|case_\d{1,5})$")]
 JOB_ID = Annotated[str, Path(pattern=r"^job_[0-9a-f]{12}$")]
 BLOCK_ID = Annotated[str, Path(pattern=r"^case_\d{1,5}:ad_\d{1,5}:scope_\d{1,5}$")]
 LIMIT = Annotated[int, Query(ge=1, le=100)]
+DATE = Annotated[str | None, Query(pattern=r"^\d{4}-\d{2}-\d{2}$")]
+TEXT = Annotated[str | None, Query(max_length=80)]
+ORDER = Literal["asc", "desc"]
 OFFSET = Annotated[int, Query(ge=0, le=100_000)]
 
 
@@ -94,7 +99,10 @@ async def guard(request: Request, call_next):
             q.append(now)
     response = await call_next(request)
     path = request.url.path
-    if path.startswith("/api/docs"):
+    if path.startswith("/api/media/") and response.headers.get("content-type", "").startswith(("image/", "video/")):
+        csp = "default-src 'none'; frame-ancestors 'none'"
+        response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    elif path.startswith("/api/docs"):
         csp = response.headers.get("Content-Security-Policy", "")
     elif path.startswith("/api/"):
         csp = "default-src 'none'; frame-ancestors 'none'"
@@ -104,7 +112,8 @@ async def guard(request: Request, call_next):
         "X-Request-ID": rid, "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
         "Referrer-Policy": "no-referrer", "Content-Security-Policy": csp,
         # Built assets have content hashes in their names, so they can be cached; nothing else is.
-        "Cache-Control": "public, max-age=31536000, immutable" if path.startswith("/assets/") else "no-store",
+        "Cache-Control": (response.headers.get("Cache-Control") or "no-store") if path.startswith("/api/media/") and response.status_code == 200
+        else "public, max-age=31536000, immutable" if path.startswith("/assets/") else "no-store",
     })
     if not response.headers.get("Content-Security-Policy"):
         del response.headers["Content-Security-Policy"]
@@ -112,7 +121,7 @@ async def guard(request: Request, call_next):
 
 
 # Policy for the web interface: own scripts only, no inline scripts; inline style attributes are needed by the charts.
-APP_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+APP_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; "
            "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
@@ -159,6 +168,17 @@ def review_permission(request: Request, x_admin_token: Annotated[str | None, Hea
     return "local reviewer"
 
 
+def sort_items(items: list[dict], key: str | None, order: str) -> list[dict]:
+    if not key:
+        return items
+    def k(x: dict):
+        v = x.get(key)
+        if key == "case_id" or key == "campaign_id":
+            return (0, int(str(v).split("_")[1]))
+        return (1, "") if v is None else (0, v)
+    return sorted(items, key=k, reverse=order == "desc")
+
+
 def page(items: list, limit: int, offset: int) -> dict:
     return {"items": items[offset:offset + limit], "total": len(items), "limit": limit, "offset": offset}
 
@@ -182,6 +202,10 @@ class SimulateIn(Strict):
                                                                                            max_length=20)
 
 
+class ScenarioIn(SimulateIn):
+    name: str = Field(min_length=1, max_length=80)
+
+
 class ReviewIn(Strict):
     decision: Literal["uphold", "overturn"]
     note: str = Field(min_length=3, max_length=1000)
@@ -194,24 +218,37 @@ def health():
     return {"status": "ok", "version": __version__, "mode": CONFIG.mode, "live_review": {"available": live, "reason": why},
             "synthetic_demo_data": S.engine.is_demo_dataset, "cases": len(S.engine.requests),
             "current_run_id": S.service.current_run_id, "engine_hash": S.engine.engine_hash[:12],
-            "dataset_hash": S.engine.dataset_hash[:12], "uptime_s": round(time.time() - S.started, 1)}
+            "dataset_hash": S.engine.dataset_hash[:12], "uptime_s": round(time.time() - S.started, 1),
+            "dataset_available": CONFIG.dataset_dir.is_dir(),
+            "history_available": (CONFIG.engine_dir / "evaluation").is_dir()}
 
 
 @app.get("/api/overview")
 def overview():
     run = S.store.run(S.service.current_run_id)
-    return {"run": run, "summary": run["summary"], "campaigns": S.service.campaigns(),
-            "mode": CONFIG.mode, "synthetic_demo_data": S.engine.is_demo_dataset,
-            "review_queue": len(S.service.compliance()["queue"])}
+    return {"run": run, "summary": run["summary"], **S.service.overview(),
+            "mode": CONFIG.mode, "synthetic_demo_data": S.engine.is_demo_dataset}
 
 
 @app.get("/api/campaigns")
-def campaigns(limit: LIMIT = 20, offset: OFFSET = 0, q: Annotated[str | None, Query(max_length=80)] = None):
+def campaigns(limit: LIMIT = 20, offset: OFFSET = 0, q: TEXT = None, objective: TEXT = None,
+              status: Literal["review", "repaired", "unfunded", "held_back", "allocated"] | None = None,
+              decided_from: DATE = None, decided_to: DATE = None,
+              sort: Literal["campaign_id", "brand", "budget_usd", "allocated_usd", "unallocated_usd", "cases",
+                            "last_decision"] | None = None, order: ORDER = "asc"):
     items = S.service.campaigns()
     if q:
         ql = q.lower()
         items = [c for c in items if ql in (c["brand"] or "").lower() or ql in c["title"].lower() or ql in c["campaign_id"]]
-    return page(items, limit, offset)
+    if objective:
+        items = [c for c in items if c["objective"] == objective]
+    if status:
+        items = [c for c in items if c["status"] == status]
+    if decided_from:
+        items = [c for c in items if c["last_decision"] >= decided_from]
+    if decided_to:
+        items = [c for c in items if c["first_decision"] <= decided_to]
+    return page(sort_items(items, sort, order), limit, offset)
 
 
 @app.get("/api/campaigns/{campaign_id}")
@@ -225,8 +262,27 @@ def campaign(campaign_id: CAMPAIGN_ID):
 @app.get("/api/cases")
 def cases(limit: LIMIT = 50, offset: OFFSET = 0,
           campaign_id: Annotated[str | None, Query(pattern=r"^campaign_\d{1,5}$")] = None,
-          status: Literal["unfunded", "needs_review"] | None = None):
-    return page(S.service.cases(campaign_id, status), limit, offset)
+          status: Literal["unfunded", "needs_review"] | None = None, q: TEXT = None,
+          decided_from: DATE = None, decided_to: DATE = None,
+          sort: Literal["case_id", "as_of", "budget_usd", "allocated_usd", "unallocated_usd"] | None = None,
+          order: ORDER = "asc"):
+    items = S.service.cases(campaign_id, status)
+    if q:
+        ql = q.lower()
+        items = [c for c in items if ql in c["case_id"] or ql in c["campaign_id"] or ql in c["question"].lower()]
+    if decided_from:
+        items = [c for c in items if c["as_of"] >= decided_from]
+    if decided_to:
+        items = [c for c in items if c["as_of"] <= decided_to]
+    return page(sort_items(items, sort, order), limit, offset)
+
+
+@app.get("/api/cases/{case_id}")
+def case(case_id: CASE_ID):
+    c = S.service.case(case_id)
+    if c is None:
+        raise HTTPException(404, f"no case {case_id}")
+    return c
 
 
 def _run_analysis(job_id: str, case_id: str, mode: str) -> None:
@@ -282,15 +338,51 @@ def simulate(body: SimulateIn):
         raise HTTPException(422, str(exc)) from exc
 
 
+@app.get("/api/scenarios")
+def scenarios(limit: LIMIT = 20, offset: OFFSET = 0,
+              case_id: Annotated[str | None, Query(pattern=r"^case_\d{1,5}$")] = None):
+    items, total = S.store.scenarios(case_id, limit, offset)
+    return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+
+@app.post("/api/scenarios", status_code=201)
+def save_scenario(body: ScenarioIn, who: Annotated[str, Depends(review_permission)]):
+    if body.case_id not in S.engine.requests:
+        raise HTTPException(404, f"no case {body.case_id}")
+    try:
+        return S.service.save_scenario(body.case_id, body.name, body.budget_usd, body.secondary_limit_pct,
+                                       [tuple(p) for p in body.exclude_pairs], who)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.get("/api/search")
+def search(q: Annotated[str, Query(min_length=2, max_length=80)]):
+    """Global search across campaigns, decision requests, experiments and compliance blocks (at most 8 of each)."""
+    ql = q.lower()
+    camps = [{"id": c["campaign_id"], "label": c["brand"] or c["campaign_id"], "detail": c["title"]}
+             for c in S.service.campaigns()
+             if ql in c["campaign_id"] or ql in (c["brand"] or "").lower() or ql in c["title"].lower()]
+    cases_ = [{"id": c["case_id"], "label": c["case_id"], "detail": c["question"][:120]}
+              for c in S.service.cases() if ql in c["case_id"] or ql in c["question"].lower()]
+    exps = [{"id": e["comparison_id"], "label": e["comparison_id"], "detail": f"{e['case_id']} · {e['statistics'].get('verdict')}"}
+            for e in S.service.experiments() if ql in e["comparison_id"] or ql in e["case_id"]]
+    blocks = [{"id": b["block_id"], "label": b["block_id"], "detail": (b["requirement_quote"] or "")[:120]}
+              for b in S.service.compliance()["blocks"]
+              if ql in b["block_id"] or ql in (b["requirement_quote"] or "").lower()]
+    return {"q": q, "campaigns": camps[:8], "cases": cases_[:8], "experiments": exps[:8], "compliance": blocks[:8]}
+
+
 @app.get("/api/experiments")
 def experiments(limit: LIMIT = 50, offset: OFFSET = 0,
                 verdict: Literal["WINNER", "INCONCLUSIVE", "CONFOUNDED", "PENDING", "INSUFFICIENT_DATA"] | None = None):
-    return page(S.service.experiments(verdict), limit, offset)
+    return {**page(S.service.experiments(verdict), limit, offset), "proposed": S.service.proposed_tests(),
+            "thresholds": S.engine.thresholds}
 
 
 @app.get("/api/compliance")
 def compliance():
-    return S.service.compliance()
+    return {**S.service.compliance(), "recommendations": S.service.creative_recommendations()}
 
 
 @app.get("/api/evidence/{case_id}")
@@ -311,6 +403,33 @@ def review(block_id: BLOCK_ID, body: ReviewIn, who: Annotated[str, Depends(revie
         raise HTTPException(409, str(exc)) from exc
 
 
+MEDIA_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".mp4": "video/mp4"}
+
+
+@app.get("/api/media/{ad_id}")
+def media_list(ad_id: Annotated[str, Path(pattern=r"^ad_\d{1,5}$")]):
+    paths = S.engine.store.media_paths(ad_id)
+    return {"ad_id": ad_id, "kind": S.engine.store.media_kind(ad_id), "serving": CONFIG.serve_media,
+            "files": [{"index": i, "type": MEDIA_TYPES.get(p.suffix.lower(), "unsupported")} for i, p in enumerate(paths)]}
+
+
+@app.get("/api/media/{ad_id}/{index}")
+def media_file(ad_id: Annotated[str, Path(pattern=r"^ad_\d{1,5}$")], index: Annotated[int, Path(ge=0, le=20)]):
+    """An ad's image or video, for preview. Off unless CAMPAIGNIQ_SERVE_MEDIA=1. The file is located through the
+    dataset's own ad record (never a client-supplied path) and must resolve inside the dataset's media folder."""
+    if not CONFIG.serve_media:
+        raise HTTPException(403, "media previews are off on this server (CAMPAIGNIQ_SERVE_MEDIA)")
+    paths = S.engine.store.media_paths(ad_id)
+    if index >= len(paths):
+        raise HTTPException(404, f"{ad_id} has no media file {index}")
+    root = (CONFIG.dataset_dir / "media").resolve()
+    target = paths[index].resolve()
+    kind = MEDIA_TYPES.get(target.suffix.lower())
+    if kind is None or not target.is_relative_to(root) or not target.is_file():
+        raise HTTPException(404, "media file not available")
+    return FileResponse(target, media_type=kind, headers={"Cache-Control": "private, max-age=3600"})
+
+
 @app.get("/api/runs")
 def runs(limit: LIMIT = 20, offset: OFFSET = 0):
     items, total = S.store.runs(limit, offset)
@@ -322,11 +441,19 @@ def usage():
     rows = S.store.usage()
     return {"mode": CONFIG.mode, "by_model": rows, "model_calls": sum(r["calls"] for r in rows),
             "note": "Demo mode makes no model calls; every figure comes from the engine's code."
-            if CONFIG.mode == "demo" else "Live review calls made through this server."}
+            if CONFIG.mode == "demo" else "Live review calls made through this server.",
+            "historical": historical(CONFIG.engine_dir, PROJECT_ROOT)}
 
 
 @app.get("/api/reports/{run_id}")
-def report(run_id: RUN_ID, format: Literal["json", "csv"] = "json"):  # noqa: A002
+def report(run_id: REPORT_ID, format: Literal["json", "csv"] = "json"):  # noqa: A002
+    if run_id.startswith("case_"):  # one decision request: the sanitized audit record
+        rep = S.service.case_report(run_id)
+        if rep is None:
+            raise HTTPException(404, f"no case {run_id}")
+        if format == "csv":
+            raise HTTPException(422, "case reports are JSON; CSV export is per run")
+        return JSONResponse(rep, headers={"Content-Disposition": f'attachment; filename="campaigniq-{run_id}-report.json"'})
     run = S.store.run(run_id)
     if run is None:
         raise HTTPException(404, f"no run {run_id}")

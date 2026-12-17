@@ -1,110 +1,210 @@
-import { Link } from "react-router-dom";
-import { useMemo, useState } from "react";
-import { ForestPlot } from "@/charts/charts";
-import { ChartCard, KV, LoadState, PageHeader, StateBadge } from "@/components/common";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, Segmented, Table, Td, Th } from "@/components/ui/primitives";
-import { api, type Experiment, useApi } from "@/lib/api";
-import { money, num, pvalue } from "@/lib/format";
+import { CheckCircle2, CircleMinus, XCircle } from "lucide-react";
+import { useMemo } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { IntervalPlot } from "@/charts/charts";
+import { EmptyState, QueryView } from "@/components/feedback";
+import { KV, PageHeader, SectionLabel } from "@/components/page";
+import { Status } from "@/components/status";
+import { Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
+import { Segmented } from "@/components/ui/segmented";
+import { Select } from "@/components/ui/select";
+import { Table, Td, Th } from "@/components/ui/table";
+import { Definition } from "@/components/ui/tooltip";
+import type { Experiment, ProposedTest } from "@/lib/api";
+import { cn, money, num, pvalue, shortDate } from "@/lib/format";
+import { useCampaigns, useExperiments } from "@/lib/queries";
 
 type V = "all" | "WINNER" | "INCONCLUSIVE" | "PENDING" | "CONFOUNDED";
 
-function Interpretation({ e }: { e: Experiment }) {
+const primaryLabel = (objective: string) =>
+  objective === "cost_per_outcome" ? "Cost per outcome" : objective === "net_value" ? "Net value" : "Confirmed outcomes";
+
+function fmtPrimary(objective: string, v: number | null | undefined) {
+  return objective === "max_confirmed_outcomes" ? num(v) : money(v ?? null, true);
+}
+
+/** The four readings the engine keeps apart, in the order a reader should take them. */
+function Readings({ e }: { e: Experiment }) {
   const it = e.statistics.interpretation;
-  if (!it) return null;
-  const rows: [string, string][] = [
-    ["Observed leader", it.observed_leader ? `${it.observed_leader} (${it.observed_leader_basis})` : "none (no settled difference)"],
-    ["Statistically significant", it.statistically_significant == null ? "not tested (counts not settled)" : it.statistically_significant ? "yes, at α = 0.05" : "no"],
-    ["Significant winner", it.significant_winner ?? "none"],
-    ["Causal conclusion", it.causal_conclusion],
-    ["Funding", it.funding],
+  if (!it) return <p className="text-[13px] text-ink-3">No interpretation: the comparison was not analyzed.</p>;
+  const steps: { k: string; v: string; state: boolean | null }[] = [
+    { k: "Observed difference", v: it.observed_leader ? `${it.observed_leader} leads on ${it.observed_leader_basis}` : "No settled difference to compare", state: it.observed_leader ? true : null },
+    { k: "Statistical significance", v: it.statistically_significant == null ? "Not tested: counts not settled" : it.statistically_significant ? `Significant at α = ${e.statistics.alpha ?? 0.05}` : `Not significant at α = ${e.statistics.alpha ?? 0.05}`, state: it.statistically_significant },
+    { k: "Causal reading", v: it.causal_conclusion, state: it.causal_conclusion.startsWith("supported") ? true : it.causal_conclusion.startsWith("none") ? false : null },
+    { k: "Funding decision", v: it.funding, state: null },
   ];
   return (
-    <ol className="space-y-1.5 text-sm">
-      {rows.map(([k, v], i) => (
-        <li key={k} className="grid grid-cols-[1.25rem_9.5rem_1fr] gap-2">
-          <span className="text-ink-3 tabular">{i + 1}.</span><span className="text-ink-2">{k}</span><span className="text-ink">{v}</span>
-        </li>))}
+    <ol className="space-y-2">
+      {steps.map((s, i) => {
+        const Icon = s.state === true ? CheckCircle2 : s.state === false ? XCircle : CircleMinus;
+        return (
+          <li key={s.k} className="grid grid-cols-[1.25rem_8.5rem_1fr] gap-2 text-[13px]">
+            <span className="text-ink-3 tabular">{i + 1}</span>
+            <span className="flex items-start gap-1 text-ink-2"><Icon aria-hidden className={cn("mt-0.5 size-3.5 shrink-0", s.state === true ? "text-positive" : s.state === false ? "text-ink-3" : "text-ink-3")} />{s.k}</span>
+            <span className="text-ink">{s.v}</span>
+          </li>
+        );
+      })}
     </ol>
   );
 }
 
-function ExperimentCard({ e }: { e: Experiment }) {
+function Detail({ e, brand }: { e: Experiment; brand: string }) {
   const p = e.statistics.primary;
-  const metric = e.objective;
+  const sec = e.statistics.secondary?.arms;
+  const limit = Number(e.secondary_rule.match(/([\d.]+)\s*%/)?.[1] ?? NaN);
+  const secRows = sec ? Object.entries(sec).map(([arm, v]) => ({ id: arm, label: arm, value: v.rate_pct, lo: v.ci95_pct[0], hi: v.ci95_pct[1],
+    note: v.within_limit_whole_interval ? "Whole interval within the limit" : v.within_limit ? "Observed rate within the limit; the interval crosses it" : "Observed rate above the limit" })) : [];
   return (
-    <Card id={e.comparison_id} className="scroll-mt-20">
-      <CardHeader>
-        <div>
-          <CardTitle className="flex items-center gap-2"><span className="font-mono">{e.comparison_id}</span><StateBadge state={e.statistics.verdict} /></CardTitle>
-          <CardDescription>Request <Link className="text-accent hover:underline" to={`/evidence/${e.case_id}`}>{e.case_id}</Link> · reported {e.reported_on} · guardrail <span className="font-mono">{e.secondary_rule}</span></CardDescription>
+    <Panel id={e.comparison_id} className="scroll-mt-16">
+      <PanelHeader title={<span className="flex items-center gap-2"><span className="font-mono">{e.comparison_id}</span><Status state={e.statistics.verdict} /></span>}
+        description={<>{brand} · request <Link className="text-accent hover:underline" to={`/audit/${e.case_id}`}>{e.case_id}</Link> · reported {shortDate(e.reported_on)} · guardrail <span className="font-mono">{e.secondary_rule}</span></>} />
+      <PanelBody className="space-y-5">
+        <p className="text-[13px] text-ink">{e.statistics.reason}</p>
+
+        <div className={cn("grid gap-3", e.arms.length === 2 ? "md:grid-cols-2" : "md:grid-cols-3")}>
+          {e.arms.map((a) => {
+            const winner = e.statistics.winner_arm === a.arm_id;
+            return (
+              <div key={a.arm_id} className={cn("rounded-md border p-3", winner ? "border-positive" : "border-line")}>
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="font-mono text-xs font-medium">{a.arm_id} · {a.ads.join(", ")}</span>
+                  {winner && <Status state="WINNER" />}
+                </div>
+                <KV className="text-xs" items={[
+                  ["Market", a.scope],
+                  ["Spend (sample)", <span className="tabular">{money(a.spend_usd)}</span>],
+                  ["Qualifying outcomes", a.outcomes == null ? <span className="text-ink-3">{a.outcome_status}</span> : <span className="tabular">{num(a.outcomes)}</span>],
+                  [primaryLabel(e.objective), <span className="tabular">{fmtPrimary(e.objective, a.primary[e.objective])}</span>],
+                  ["Guardrail metric", a.secondary_pct == null ? <span className="text-ink-3">{a.secondary_status}</span>
+                    : <span className="tabular">{num(a.secondary_pct, 2)}% <span className="text-ink-3">({a.secondary_counts})</span> {a.meets_limit ? "· within limit" : "· above limit"}</span>],
+                  ["What changed", a.changed_element || "–"],
+                  ["Assignment", a.assignment],
+                ]} />
+              </div>
+            );
+          })}
         </div>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <p className="text-sm text-ink">{e.statistics.reason}</p>
-        <Table>
-          <thead><tr><Th>Arm</Th><Th>Ad</Th><Th className="text-right">Spend</Th><Th className="text-right">Outcomes</Th><Th className="text-right">{metric === "cost_per_outcome" ? "Cost per outcome" : "Primary metric"}</Th><Th className="text-right">Guardrail</Th><Th>Assignment</Th></tr></thead>
-          <tbody>{e.arms.map((a) => (
-            <tr key={a.arm_id}>
-              <Td className="font-mono text-xs">{a.arm_id}</Td><Td className="font-mono text-xs">{a.ads.join(", ")}</Td>
-              <Td className="text-right tabular">{money(a.spend_usd)}</Td>
-              <Td className="text-right tabular">{a.outcomes ?? <span className="text-ink-2">{a.outcome_status}</span>}</Td>
-              <Td className="text-right tabular">{metric === "cost_per_outcome" ? money(a.primary[metric], true) : num(a.primary[metric], 2)}</Td>
-              <Td className="text-right tabular">{a.secondary_pct == null ? <span className="text-ink-2">{a.secondary_status}</span> : `${a.secondary_pct}%`}</Td>
-              <Td className="max-w-80 text-xs text-ink-2">{a.assignment}</Td>
-            </tr>))}</tbody>
-        </Table>
+        {e.held_fixed_note && <p className="text-xs text-ink-2"><span className="font-medium text-ink">Confounding check: </span>{e.held_fixed_note}</p>}
+
         <div className="grid gap-6 xl:grid-cols-2">
           <div>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-2">Statistics (recomputed by code)</h3>
+            <SectionLabel>Primary test (recomputed by code)</SectionLabel>
             {p ? <KV items={[
-              ["Test", p.test], ["p-value", <span className="tabular">{pvalue(p.p_value)}</span>],
-              ["Rate ratio (arm 2 ÷ arm 1)", <span className="tabular">{p.rate_ratio ?? "–"}{p.ci95 ? ` (95% CI ${p.ci95[0]}–${p.ci95[1]})` : ""}</span>],
-              ["Change in cost per outcome", <span className="tabular">{p.cost_per_outcome_change_pct == null ? "–" : `${p.cost_per_outcome_change_pct}%`}</span>],
+              ["Test", p.test],
+              ["p-value", <span className="tabular">{pvalue(p.p_value)} <span className="text-ink-3">vs α = {e.statistics.alpha ?? 0.05}</span></span>],
+              [<span className="inline-flex items-center gap-1">Rate ratio<Definition term="rate ratio">Outcomes per dollar of the second arm divided by the first. 1.0 means no difference.</Definition></span>,
+                <span className="tabular">{p.rate_ratio ?? "–"}{p.ci95 ? ` (95% CI ${p.ci95[0]}–${p.ci95[1]})` : ""}</span>],
+              ["Change in cost per outcome", <span className="tabular">{p.cost_per_outcome_change_pct == null ? "–" : `${p.cost_per_outcome_change_pct > 0 ? "+" : ""}${p.cost_per_outcome_change_pct}%`}</span>],
               ["Power at observed effect", <span className="tabular">{p.power_at_observed_effect ?? "–"}</span>],
-              ["Outcomes per arm for a 20% change", <span className="tabular">{p.outcomes_per_arm_for_20pct ?? "–"}</span>],
-            ]} /> : <p className="text-sm text-ink-2">No test: the counts are not settled.</p>}
+              ["Smallest detectable ratio", <span className="tabular">{p.min_detectable_ratio ?? "–"}</span>],
+              ["Outcomes per arm for a 20% effect", <span className="tabular">{num(p.outcomes_per_arm_for_20pct)}</span>],
+            ]} /> : <p className="text-[13px] text-ink-3">No test: outcome counts were not settled at the cutoff, or below the minimum sample.</p>}
           </div>
           <div>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-2">What the result does and does not mean</h3>
-            <Interpretation e={e} />
+            <SectionLabel>How to read this result</SectionLabel>
+            <Readings e={e} />
           </div>
         </div>
-      </CardContent>
-    </Card>
+
+        {secRows.length > 0 && (
+          <div>
+            <SectionLabel>Guardrail rate per arm, with 95% Wilson interval{e.statistics.secondary?.p_value != null && ` · Fisher exact p = ${pvalue(e.statistics.secondary.p_value)}`}</SectionLabel>
+            <IntervalPlot rows={secRows} scale="linear" reference={Number.isNaN(limit) ? undefined : limit} referenceLabel={Number.isNaN(limit) ? undefined : `limit ${limit}%`}
+              format={(v) => `${num(v, 1)}%`} ariaLabel={`Guardrail rate per arm for ${e.comparison_id}`} />
+          </div>
+        )}
+      </PanelBody>
+    </Panel>
+  );
+}
+
+function Proposals({ items, brand }: { items: ProposedTest[]; brand: (id: string) => string }) {
+  if (!items.length) return <EmptyState title="No follow-up tests proposed">None of the decisions in this dataset proposed a new test. Proposals appear here with their cost and deadline checks when a decision includes one.</EmptyState>;
+  return (
+    <Table>
+      <thead><tr><Th>Request</Th><Th>What varies</Th><Th>Decision rule</Th><Th className="text-right">Cost</Th><Th>Budget</Th><Th>Result by</Th><Th>Deadline</Th></tr></thead>
+      <tbody>{items.map((t, i) => (
+        <tr key={i}>
+          <Td><Link to={`/audit/${t.case_id}`} className="font-mono text-xs text-accent hover:underline">{t.case_id}</Link><div className="text-xs text-ink-3">{brand(t.campaign_id)}</div></Td>
+          <Td className="max-w-56 text-xs">{t.varied?.join("; ") ?? "–"}</Td>
+          <Td className="max-w-80 text-xs text-ink-2">{t.decision_rule ?? "–"}</Td>
+          <Td className="text-right tabular">{money(t.estimated_cost_usd ?? null)}<div className="text-xs text-ink-3">of {money(t.available_for_test_usd ?? null)}</div></Td>
+          <Td>{t.fits_budget == null ? "–" : t.fits_budget ? <Status state="passed" /> : <Status state="unfunded" />}</Td>
+          <Td className="whitespace-nowrap text-xs">{t.estimated_result_date ? shortDate(t.estimated_result_date) : "–"}</Td>
+          <Td className="text-xs">{t.fits_deadline == null ? "–" : t.fits_deadline ? "fits" : "too late"}</Td>
+        </tr>
+      ))}</tbody>
+    </Table>
   );
 }
 
 export default function Experiments() {
-  const { data, error, loading, reload } = useApi(api.experiments, []);
-  const [v, setV] = useState<V>("all");
-  const items = useMemo(() => (data?.items ?? []).filter((e) => v === "all" || e.statistics.verdict === v), [data, v]);
-  const forest = items.filter((e) => e.statistics.primary?.ci95 && e.statistics.primary.rate_ratio)
-    .map((e) => ({ id: e.comparison_id, label: `${e.comparison_id} (${e.statistics.verdict.toLowerCase()})`,
-      ratio: e.statistics.primary!.rate_ratio!, lo: e.statistics.primary!.ci95![0], hi: e.statistics.primary!.ci95![1],
-      note: e.statistics.reason ?? "" }));
+  const q = useExperiments();
+  const camps = useCampaigns();
+  const [sp, setSp] = useSearchParams();
+  const v = (sp.get("verdict") ?? "all") as V;
+  const campaign = sp.get("campaign") ?? "all";
+  const focus = sp.get("focus");
+  const set = (k: string, val: string) => setSp((p) => { const n = new URLSearchParams(p); if (val === "all") n.delete(k); else n.set(k, val); n.delete("focus"); return n; }, { replace: true });
+  const brand = (id: string) => camps.data?.items.find((c) => c.campaign_id === id)?.brand ?? id;
+
+  const items = useMemo(() => (q.data?.items ?? []).filter((e) => (v === "all" || e.statistics.verdict === v)
+    && (campaign === "all" || e.campaign_id === campaign) && (!focus || e.comparison_id === focus)), [q.data, v, campaign, focus]);
+  const forest = items.filter((e) => e.statistics.primary?.ci95 && e.statistics.primary.rate_ratio != null).map((e) => ({
+    id: e.comparison_id, label: `${e.comparison_id}`, value: e.statistics.primary!.rate_ratio!, lo: e.statistics.primary!.ci95![0], hi: e.statistics.primary!.ci95![1],
+    note: `${e.statistics.verdict.toLowerCase()} · p = ${pvalue(e.statistics.primary!.p_value)}`, muted: e.statistics.verdict !== "WINNER" }));
+
   return (
     <>
-      <PageHeader title="A/B Testing Intelligence"
-        description="Exact tests on settled counts. The observed leader, statistical significance, the causal reading and the funding decision are reported separately." />
-      <LoadState loading={loading} error={error} onRetry={reload}>
-        {data && (
-          <div className="space-y-6">
-            <Segmented label="Verdict filter" value={v} onChange={setV} options={[
+      <PageHeader title="Experiments"
+        description="Completed A/B comparisons, tested with exact methods on settled counts. Observed difference, statistical significance, causal reading and funding are reported separately: a significant result is not proof of cause." />
+      <QueryView query={q} label="Loading experiments">{(data) => (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmented label="Verdict" value={v} onChange={(x) => set("verdict", x)} options={[
               { value: "all", label: `All (${data.total})` }, { value: "WINNER", label: "Winner" }, { value: "INCONCLUSIVE", label: "Inconclusive" },
               { value: "PENDING", label: "Pending" }, { value: "CONFOUNDED", label: "Confounded" }]} />
-            <ChartCard title="Effect size with 95% confidence interval"
-              description="Outcomes per dollar of the second arm relative to the first (log scale). An interval crossing 1.0 is not a significant difference. Click a row to jump to it."
-              chart={forest.length ? <ForestPlot rows={forest} onSelect={(id) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth" })} />
-                : <p className="text-sm text-ink-2">No comparison in this filter has settled counts to test.</p>}
-              table={<Table><thead><tr><Th>Comparison</Th><Th>Verdict</Th><Th className="text-right">Rate ratio</Th><Th className="text-right">95% CI</Th><Th className="text-right">p-value</Th></tr></thead>
-                <tbody>{items.map((e) => <tr key={e.comparison_id}><Td className="font-mono text-xs">{e.comparison_id}</Td><Td><StateBadge state={e.statistics.verdict} /></Td>
-                  <Td className="text-right tabular">{e.statistics.primary?.rate_ratio ?? "–"}</Td>
-                  <Td className="text-right tabular">{e.statistics.primary?.ci95 ? `${e.statistics.primary.ci95[0]}–${e.statistics.primary.ci95[1]}` : "–"}</Td>
-                  <Td className="text-right tabular">{pvalue(e.statistics.primary?.p_value)}</Td></tr>)}</tbody></Table>} />
-            {items.map((e) => <ExperimentCard key={e.comparison_id} e={e} />)}
+            <Select label="Campaign" value={campaign} onChange={(x) => set("campaign", x)} className="w-48"
+              options={[{ value: "all", label: "All campaigns" }, ...(camps.data?.items ?? []).map((c) => ({ value: c.campaign_id, label: c.brand ?? c.campaign_id }))]} />
+            {focus && <button type="button" className="cursor-pointer text-xs font-medium text-accent hover:underline" onClick={() => set("focus", "all")}>Showing {focus} only · show all</button>}
           </div>
-        )}
-      </LoadState>
+
+          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+            <Panel>
+              <PanelHeader title="Effect size with 95% confidence interval" description="Rate ratio of outcomes per dollar, second arm over first, log scale. An interval that crosses 1.0 is not a significant difference." />
+              <PanelBody>{forest.length ? <IntervalPlot rows={forest} reference={1} referenceLabel="no difference" ariaLabel="Rate ratio with 95% interval per comparison"
+                format={(x) => (x < 1 ? x.toFixed(2) : String(Math.round(x * 100) / 100))}
+                leftNote="← first arm better" rightNote="second arm better →" onSelect={(id) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth" })} />
+                : <EmptyState title="Nothing to plot">No comparison in this filter has settled counts for a test.</EmptyState>}
+                <p className="mt-2 text-xs text-ink-3">Winners in indigo; other verdicts in grey. Select a row to open it.</p>
+              </PanelBody>
+            </Panel>
+            <Panel>
+              <PanelHeader title="Comparison summary"
+                description={`Tests run at α = ${data.thresholds.alpha} only with at least ${data.thresholds.min_outcomes_per_arm} settled outcomes per arm and ${data.thresholds.min_secondary_denominator} guardrail observations.`} />
+              <Table>
+                <thead><tr><Th>Comparison</Th><Th>Verdict</Th><Th className="text-right">Ratio</Th><Th className="text-right">p</Th></tr></thead>
+                <tbody>{items.map((e) => (
+                  <tr key={e.comparison_id} className="hover:bg-surface-2/60">
+                    <Td><a href={`#${e.comparison_id}`} className="font-mono text-xs text-accent hover:underline">{e.comparison_id}</a><div className="text-xs text-ink-3">{brand(e.campaign_id)}</div></Td>
+                    <Td><Status state={e.statistics.verdict} /></Td>
+                    <Td className="text-right tabular">{e.statistics.primary?.rate_ratio ?? "–"}</Td>
+                    <Td className="text-right tabular">{pvalue(e.statistics.primary?.p_value)}</Td>
+                  </tr>))}</tbody>
+              </Table>
+            </Panel>
+          </div>
+
+          {items.length === 0 ? <Panel><EmptyState title="No comparison matches these filters">Choose another verdict or campaign.</EmptyState></Panel>
+            : items.map((e) => <Detail key={e.comparison_id} e={e} brand={brand(e.campaign_id)} />)}
+
+          <Panel>
+            <PanelHeader title="Proposed follow-up tests" description="Tests the decisions recommend next, with the engine's cost and deadline feasibility checks." />
+            <Proposals items={data.proposed.filter((t) => campaign === "all" || t.campaign_id === campaign)} brand={brand} />
+          </Panel>
+        </div>
+      )}</QueryView>
     </>
   );
 }
